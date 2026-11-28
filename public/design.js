@@ -1,11 +1,12 @@
 /*
  * Designed slides: a 1920x1080 canvas with a background and layers (text, countdown, clock, picture, video, live
- * video, events, service times, shapes), drawn the same way by the player (signage.html) and the editor
+ * video, calendar events, QR codes, shapes), drawn the same way by the player (signage.html) and the editor
  * (signage-admin.html), so what is designed is what the screens show. Plain older JavaScript, for TV browsers.
  *
  * SignageDesign.render(slide, opts) -> { el, tick(), mute(on), destroy() }
- *   opts: { editor, still (thumbnails: videos don't play), live(box, sound) -> { mute, destroy } (player only), remaining(src) -> { secs, running } | null,
- *           data: { planTimes, events } }
+ *   opts: { editor, still (thumbnails: videos don't play), live(box, sound) -> { mute, destroy } (player only),
+ *           remaining(at) -> { secs } | null (the player: its clock, set by the server's), data: { events } }
+ * A countdown counts down to its own date and time (layer.at, "YYYY-MM-DDTHH:MM", this screen's local time).
  * SignageDesign.templates: starting points for new designed slides.
  */
 (function () {
@@ -14,7 +15,7 @@
   var FONTS = { Inter: "'Inter', system-ui, sans-serif", Montserrat: "'Montserrat', system-ui, sans-serif", Oswald: "'Oswald', 'Arial Narrow', sans-serif",
     'Playfair Display': "'Playfair Display', Georgia, serif", System: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" };
   var KINDS = { text: 'Text', countdown: 'Countdown', clock: 'Clock', image: 'Picture', video: 'Video', live: 'Live video', events: 'Calendar events',
-    services: 'Service times', qr: 'QR code', shape: 'Shape' };
+    qr: 'QR code', shape: 'Shape' };
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function hm(t, ampm) { var d = new Date(t), h = d.getHours() % 12 || 12; return h + ':' + pad(d.getMinutes()) + (ampm ? ' ' + (d.getHours() >= 12 ? 'PM' : 'AM') : ''); }
@@ -23,7 +24,17 @@
     var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400e3);
     return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   }
-  function fmt(secs) { secs = Math.max(0, Math.round(secs)); var h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), x = secs % 60; return h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x); }
+  // 754 -> "12:34", 5400 -> "1:30:00", 2 days and more -> "2d 03:04:05"
+  function fmt(secs) {
+    secs = Math.max(0, Math.round(secs)); var d = Math.floor(secs / 86400), h = Math.floor(secs % 86400 / 3600), m = Math.floor(secs % 3600 / 60), x = secs % 60;
+    return d ? d + 'd ' + pad(h) + ':' + pad(m) + ':' + pad(x) : h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x);
+  }
+  // "2026-12-31T23:59" (a datetime-local value) -> epoch ms in this screen's local time, or null. Parsed by hand: older
+  // TV browsers read a date-time without a zone as UTC.
+  function atMs(at) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(at || ''));
+    return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : null;
+  }
   function rgba(hex, alpha) {
     var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); if (!m) return 'transparent';
     var n = parseInt(m[1], 16); return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + (alpha == null ? 1 : alpha) + ')';
@@ -71,23 +82,16 @@
     return hm(now, true);
   }
   function countdownText(l, opts) {
-    var r = opts.remaining ? opts.remaining(l.source || 'service') : null;
-    if (opts.editor && !r) return fmt(l.source ? 300 : 754);   // a sample in the editor
-    if (!r || r.secs <= 0) return l.after || (r ? 'Starting now' : '');
+    var t = atMs(l.at), r = opts.remaining ? opts.remaining(l.at) : t == null ? null : { secs: (t - Date.now()) / 1000 };
+    if (!r) return opts.editor ? fmt(754) : '';   // no date and time set yet: a sample in the editor, nothing on screens
+    if (r.secs <= 0) return l.after || 'Now';
     return fmt(r.secs);
   }
   function listHtml(l, opts) {
     var d = opts.data || {}, n = Math.max(1, Math.min(12, l.count || 4)), esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     var html = '<div class="dz-rows">';
-    if (l.kind === 'services') {
-      var pts = (d.planTimes || []).slice(0, n);
-      if (!pts.length && opts.editor) pts = [{ name: 'Sunday Service', start: Date.now() + 86400e3 }, { name: 'Rehearsal', start: Date.now() + 2 * 86400e3 }].slice(0, n);
-      pts.forEach(function (t) { html += '<div class="dz-row"><span class="t">' + esc(dayName(t.start)) + ' ' + hm(t.start, true) + '</span><span>' + esc(t.name || 'Service') + '</span></div>'; });
-      if (!pts.length) html += '<div>No services scheduled</div>';
-      return html + '</div>';
-    }
     var evs = (d.events || []).filter(function (e) { return e.end >= Date.now(); }).slice(0, n), last = '';
-    if (!evs.length && opts.editor) evs = [{ title: 'Youth Night', start: Date.now() + 86400e3, location: 'Student Center' }, { title: 'Prayer Breakfast', start: Date.now() + 3 * 86400e3 }].slice(0, n);
+    if (!evs.length && opts.editor) evs = [{ title: 'CPR refresher', start: Date.now() + 86400e3, location: 'Training room' }, { title: 'Staff meeting', start: Date.now() + 3 * 86400e3 }].slice(0, n);
     evs.forEach(function (e) {
       var dn = dayName(e.start);
       if (l.groupDays !== false && dn !== last) { html += '<div class="dz-day">' + esc(dn) + '</div>'; last = dn; }
@@ -155,7 +159,7 @@
         inner.className = 'dz-in dz-num'; if (l.kind === 'countdown' || l.format !== 'datetime') e.style.whiteSpace = 'nowrap';
         (function (l, inner, fit) { var f = function () { var t = l.kind === 'countdown' ? countdownText(l, opts) : clockText(l.format, Date.now()); if (inner.textContent !== t) { inner.textContent = t; if (fit.e.isConnected) shrink(fit); } }; f(); ticks.push(f); fits.push(fit); })(l, inner, { e: e, size: st.size || 64 });
       }
-      else if (l.kind === 'events' || l.kind === 'services') inner.innerHTML = listHtml(l, opts);
+      else if (l.kind === 'events') inner.innerHTML = listHtml(l, opts);
       else if (l.kind === 'image' || l.kind === 'video') {
         if (l.media) {
           var mm = el(l.kind === 'image' ? 'img' : 'video', 'object-fit:' + (l.fit === 'contain' ? 'contain' : 'cover') + ';border-radius:inherit');
@@ -213,24 +217,24 @@
   function L(kind, x, y, w, h, style, more) { var l = { id: 'l' + Math.random().toString(36).slice(2, 8), kind: kind, x: x, y: y, w: w, h: h, style: style || {} }; for (var k in more) l[k] = more[k]; return l; }
   var templates = [
     { id: 'countdown-photo', name: 'Countdown over a picture', make: function () { return T({ bg: { kind: 'image', color: '#0b0d10', dim: 45, motion: 'zoom' }, layers: [
-      L('text', 160, 300, 1600, 120, { font: 'Montserrat', size: 64, weight: 600, align: 'center', upper: true, spacing: 18, shadow: true }, { text: 'Service starts in', anim: 'fade' }),
-      L('countdown', 360, 420, 1200, 320, { font: 'Montserrat', size: 300, weight: 800, align: 'center', shadow: true }, { source: '', after: 'Welcome!', anim: 'zoom', delay: 200 }),
-      L('text', 160, 790, 1600, 90, { font: 'Inter', size: 44, weight: 500, align: 'center', opacity: 85, shadow: true }, { text: 'Find a seat · grab a coffee', anim: 'fade', delay: 500 })] }); } },
+      L('text', 160, 300, 1600, 120, { font: 'Montserrat', size: 64, weight: 600, align: 'center', upper: true, spacing: 18, shadow: true }, { text: 'Telecommunicators Week in', anim: 'fade' }),
+      L('countdown', 360, 420, 1200, 320, { font: 'Montserrat', size: 300, weight: 800, align: 'center', shadow: true }, { at: '', after: 'It’s here!', anim: 'zoom', delay: 200 }),
+      L('text', 160, 790, 1600, 90, { font: 'Inter', size: 44, weight: 500, align: 'center', opacity: 85, shadow: true }, { text: 'Thank you for answering the call', anim: 'fade', delay: 500 })] }); } },
     { id: 'countdown-video', name: 'Countdown over a video', make: function () { return T({ bg: { kind: 'video', color: '#0b0d10', dim: 35 }, layers: [
       L('shape', 0, 760, 1920, 320, { bg: '#000000', bgOpacity: 55 }),
-      L('text', 120, 800, 900, 80, { font: 'Oswald', size: 56, weight: 500, upper: true, spacing: 10, color: '#cbd5e1' }, { text: 'Next service in', anim: 'left' }),
-      L('countdown', 120, 860, 900, 180, { font: 'Oswald', size: 170, weight: 700 }, { source: '', after: 'Welcome', anim: 'left', delay: 150 }),
+      L('text', 120, 800, 900, 80, { font: 'Oswald', size: 56, weight: 500, upper: true, spacing: 10, color: '#cbd5e1' }, { text: 'System upgrade in', anim: 'left' }),
+      L('countdown', 120, 860, 900, 180, { font: 'Oswald', size: 170, weight: 700 }, { at: '', after: 'Underway', anim: 'left', delay: 150 }),
       L('clock', 1300, 860, 500, 180, { font: 'Oswald', size: 90, weight: 500, align: 'right', color: '#cbd5e1' }, { format: 'ampm' })] }); } },
     { id: 'welcome-live', name: 'Welcome + live video', make: function () { return T({ bg: { kind: 'gradient', color: '#14213d', color2: '#0b0d10', angle: 135 }, layers: [
-      L('text', 120, 140, 760, 260, { font: 'Playfair Display', size: 110, weight: 700, valign: 'top' }, { text: 'Welcome home', anim: 'rise' }),
-      L('text', 120, 420, 720, 300, { font: 'Inter', size: 42, weight: 400, valign: 'top', color: '#cbd5e1', lineHeight: 140 }, { text: 'The service is on now in the auditorium.\nKids check-in is down the hall to the left.', anim: 'rise', delay: 200 }),
+      L('text', 120, 140, 760, 260, { font: 'Playfair Display', size: 110, weight: 700, valign: 'top' }, { text: 'Welcome to the ECC', anim: 'rise' }),
+      L('text', 120, 420, 720, 300, { font: 'Inter', size: 42, weight: 400, valign: 'top', color: '#cbd5e1', lineHeight: 140 }, { text: 'Visitors, please sign in at the front desk.\nThe dispatch floor is a quiet area.', anim: 'rise', delay: 200 }),
       L('live', 940, 190, 860, 484, { radius: 24, boxShadow: true }, { anim: 'zoom', delay: 300 }),
-      L('text', 940, 700, 860, 60, { font: 'Inter', size: 30, weight: 700, color: '#ff5a5a', upper: true, spacing: 12 }, { text: '● Live now' })] }); } },
+      L('text', 940, 700, 860, 60, { font: 'Inter', size: 30, weight: 700, color: '#ff5a5a', upper: true, spacing: 12 }, { text: '● Live' })] }); } },
     { id: 'announce-photo', name: 'Announcement with a picture', make: function () { return T({ bg: { kind: 'color', color: '#f4efe6' }, layers: [
       L('image', 0, 0, 900, 1080, {}, {}),
-      L('text', 1000, 220, 800, 120, { font: 'Montserrat', size: 36, weight: 800, color: '#b4532a', upper: true, spacing: 16, valign: 'bottom' }, { text: 'This Sunday', anim: 'left' }),
-      L('text', 1000, 350, 820, 320, { font: 'Playfair Display', size: 104, weight: 700, color: '#1f2937', valign: 'top', lineHeight: 105 }, { text: 'Baptism Sunday', anim: 'left', delay: 150 }),
-      L('text', 1000, 680, 780, 220, { font: 'Inter', size: 40, weight: 400, color: '#374151', valign: 'top', lineHeight: 140 }, { text: 'Sign up at the welcome desk or on the app.', anim: 'left', delay: 300 })] }); } },
+      L('text', 1000, 220, 800, 120, { font: 'Montserrat', size: 36, weight: 800, color: '#b4532a', upper: true, spacing: 16, valign: 'bottom' }, { text: 'This week', anim: 'left' }),
+      L('text', 1000, 350, 820, 320, { font: 'Playfair Display', size: 104, weight: 700, color: '#1f2937', valign: 'top', lineHeight: 105 }, { text: 'CPR refresher training', anim: 'left', delay: 150 }),
+      L('text', 1000, 680, 780, 220, { font: 'Inter', size: 40, weight: 400, color: '#374151', valign: 'top', lineHeight: 140 }, { text: 'Sign up with your shift supervisor.', anim: 'left', delay: 300 })] }); } },
     { id: 'events', name: 'Coming up (calendar)', make: function () { return T({ bg: { kind: 'image', color: '#0b0d10', dim: 70 }, layers: [
       L('text', 140, 110, 1640, 140, { font: 'Oswald', size: 96, weight: 600, upper: true, spacing: 6 }, { text: 'Coming up', anim: 'rise' }),
       L('shape', 140, 270, 160, 10, { bg: '#4ea1ff', radius: 5 }),
@@ -238,22 +242,22 @@
     { id: 'lower-third', name: 'Live video with a lower third', make: function () { return T({ bg: { kind: 'live', color: '#000000' }, layers: [
       L('shape', 80, 860, 1100, 150, { bg: '#0b0d10', bgOpacity: 78, radius: 18, blur: 12 }),
       L('shape', 80, 860, 14, 150, { bg: '#4ea1ff', radius: 7 }),
-      L('text', 130, 870, 1040, 70, { font: 'Montserrat', size: 46, weight: 800 }, { text: 'Sunday Worship', anim: 'left' }),
-      L('text', 130, 935, 1040, 60, { font: 'Inter', size: 32, weight: 500, color: '#cbd5e1' }, { text: 'Live from the auditorium', anim: 'left', delay: 150 })] }); } },
+      L('text', 130, 870, 1040, 70, { font: 'Montserrat', size: 46, weight: 800 }, { text: 'Briefing', anim: 'left' }),
+      L('text', 130, 935, 1040, 60, { font: 'Inter', size: 32, weight: 500, color: '#cbd5e1' }, { text: 'Live from the Emergency Operations Center', anim: 'left', delay: 150 })] }); } },
     { id: 'quote', name: 'Big statement', make: function () { return T({ bg: { kind: 'gradient', color: '#3b1d60', color2: '#0f172a', angle: 160 }, layers: [
-      L('text', 200, 240, 1520, 460, { font: 'Playfair Display', size: 120, weight: 600, align: 'center', lineHeight: 110 }, { text: '“Come, all you who are weary.”', anim: 'fade' }),
-      L('text', 200, 740, 1520, 80, { font: 'Inter', size: 40, weight: 600, align: 'center', color: '#c4b5fd', upper: true, spacing: 20 }, { text: 'Matthew 11:28', anim: 'fade', delay: 400 })] }); } },
-    { id: 'clock-services', name: 'Clock and service times', make: function () { return T({ bg: { kind: 'gradient', color: '#0f2027', color2: '#203a43', angle: 120 }, layers: [
+      L('text', 200, 240, 1520, 460, { font: 'Playfair Display', size: 120, weight: 600, align: 'center', lineHeight: 110 }, { text: '“The first of the first responders.”', anim: 'fade' }),
+      L('text', 200, 740, 1520, 80, { font: 'Inter', size: 40, weight: 600, align: 'center', color: '#c4b5fd', upper: true, spacing: 20 }, { text: 'Public safety telecommunicators', anim: 'fade', delay: 400 })] }); } },
+    { id: 'clock-calendar', name: 'Clock and calendar', make: function () { return T({ bg: { kind: 'gradient', color: '#0f2027', color2: '#203a43', angle: 120 }, layers: [
       L('clock', 160, 200, 1600, 300, { font: 'Inter', size: 260, weight: 800, align: 'center' }, { format: 'time' }),
       L('clock', 160, 500, 1600, 90, { font: 'Inter', size: 54, weight: 500, align: 'center', color: '#a5b4c3' }, { format: 'date' }),
-      L('services', 560, 660, 800, 300, { font: 'Inter', size: 46, weight: 700, valign: 'top', bg: '#000000', bgOpacity: 30, radius: 24, padding: 36 }, { count: 3, anim: 'rise' })] }); } },
+      L('events', 460, 640, 1000, 340, { font: 'Inter', size: 40, weight: 700, valign: 'top', bg: '#000000', bgOpacity: 30, radius: 24, padding: 36 }, { count: 3, groupDays: false, anim: 'rise' })] }); } },
     { id: 'qr', name: 'Scan me (QR code)', make: function () { return T({ bg: { kind: 'gradient', color: '#0f766e', color2: '#0b1220', angle: 135 }, layers: [
-      L('text', 140, 230, 980, 140, { font: 'Montserrat', size: 40, weight: 800, upper: true, spacing: 16, color: '#99f6e4', valign: 'bottom' }, { text: 'Get connected', anim: 'left' }),
-      L('text', 140, 380, 980, 320, { font: 'Montserrat', size: 104, weight: 800, valign: 'top', lineHeight: 105 }, { text: 'Scan to\nfill out a\nconnect card', anim: 'left', delay: 150 }),
+      L('text', 140, 230, 980, 140, { font: 'Montserrat', size: 40, weight: 800, upper: true, spacing: 16, color: '#99f6e4', valign: 'bottom' }, { text: 'Stay informed', anim: 'left' }),
+      L('text', 140, 380, 980, 320, { font: 'Montserrat', size: 104, weight: 800, valign: 'top', lineHeight: 105 }, { text: 'Scan to sign up\nfor emergency\nnotifications', anim: 'left', delay: 150 }),
       L('text', 140, 760, 980, 90, { font: 'Inter', size: 36, weight: 500, color: '#cbd5e1' }, { text: 'Point your phone’s camera at the code', anim: 'left', delay: 300 }),
-      L('qr', 1240, 250, 540, 540, { bg: '#ffffff', radius: 36, padding: 36, boxShadow: true }, { text: 'https://example.org/connect', dark: '#0b1220', light: '', anim: 'zoom', delay: 200 })] }); } },
+      L('qr', 1240, 250, 540, 540, { bg: '#ffffff', radius: 36, padding: 36, boxShadow: true }, { text: 'https://example.org/alerts', dark: '#0b1220', light: '', anim: 'zoom', delay: 200 })] }); } },
     { id: 'blank', name: 'Blank', make: function () { return T({ bg: { kind: 'color', color: '#0b0d10' }, layers: [] }); } }
   ];
 
-  window.SignageDesign = { W: W, H: H, FONTS: FONTS, KINDS: KINDS, render: render, fitInto: fitInto, templates: templates, newLayer: L, fmt: fmt };
+  window.SignageDesign = { W: W, H: H, FONTS: FONTS, KINDS: KINDS, render: render, fitInto: fitInto, templates: templates, newLayer: L, fmt: fmt, atMs: atMs };
 })();

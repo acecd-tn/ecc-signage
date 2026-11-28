@@ -70,7 +70,7 @@ function createLive(o) {
       // fragmented MP4, a fragment every 0.1 s (and at each keyframe), written out at once
       '-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-frag_duration', '100000', '-flush_packets', '1', 'pipe:1'];
   }
-  // The frame rate sent to the screens: the device's (as picked), 30 otherwise; 50/60 fps sources at half (plenty for a lobby)
+  // The frame rate sent to the screens: the device's (as picked), 30 otherwise; 50/60 fps sources at half (plenty for a signage screen)
   function outRate(c) {
     const m = c.source === 'device' && modeFor[c.video], r = m ? Number(m.rate) : 30;
     const out = !Number.isFinite(r) || r <= 0 ? 30 : r > 31 ? r / 2 : r;

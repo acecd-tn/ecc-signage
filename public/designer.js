@@ -84,10 +84,10 @@
   // Default sizes for a new layer (centered on the canvas)
   var NEW = {
     text: { w: 1200, h: 200, text: 'Your text here', style: { size: 90, weight: 800, align: 'center' } },
-    countdown: { w: 900, h: 260, source: '', style: { size: 200, weight: 800, align: 'center', font: 'Montserrat' } },
+    countdown: { w: 900, h: 260, at: '', style: { size: 200, weight: 800, align: 'center', font: 'Montserrat' } },
     clock: { w: 700, h: 200, format: 'ampm', style: { size: 140, weight: 700, align: 'center' } },
     image: { w: 800, h: 450, style: { radius: 16 } }, video: { w: 800, h: 450, style: { radius: 16 } }, live: { w: 960, h: 540, style: { radius: 16 } },
-    events: { w: 1200, h: 620, count: 5, style: { size: 52, valign: 'top' } }, services: { w: 900, h: 300, count: 3, style: { size: 48, valign: 'top' } },
+    events: { w: 1200, h: 620, count: 5, style: { size: 52, valign: 'top' } },
     shape: { w: 700, h: 320, style: { bg: '#000000', bgOpacity: 55, radius: 24 } },
     qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } }
   };
@@ -112,16 +112,12 @@
 
     var layerById = function (id) { for (var i = 0; i < d.layers.length; i++) if (d.layers[i].id === id) return d.layers[i]; return null; };
     var indexOf = function (id) { for (var i = 0; i < d.layers.length; i++) if (d.layers[i].id === id) return i; return -1; };
-    function remaining(src) {
-      if (!src || src === 'service') { var n = Date.now(), t = (data.planTimes || []).filter(function (p) { return p.type === 'service' && p.start > n; })[0]; return t ? { secs: (t.start - n) / 1000, running: true } : null; }
-      return null;   // (a ProPresenter timer: the editor shows a sample)
-    }
 
     // ---- canvas
     function draw() {
       if (api) api.destroy();
       stage.innerHTML = '';
-      api = SD().render(d, playing ? { data: data, remaining: remaining } : { editor: true, data: data, remaining: remaining });
+      api = SD().render(d, playing ? { data: data } : { editor: true, data: data });   // (countdowns: this computer's clock)
       SD().fitInto(api, stage);
       stage.appendChild(over); syncOver(); drawOver();
     }
@@ -208,7 +204,7 @@
     function addLayer(kind) {
       push();
       var n = NEW[kind] || {}, l = SD().newLayer(kind, Math.round((W - n.w) / 2), Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
-      ['text', 'source', 'format', 'count'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      ['text', 'at', 'format', 'count'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
       if (kind === 'qr') l.light = '';   // (on the white box)
       if ((kind === 'image' || kind === 'video') && !l.media) { var first = mediaList.filter(function (x) { return x.type === (kind === 'image' ? 'image' : 'video'); })[0]; if (first) l.media = first.name; }
       d.layers.push(l); sel = l.id; draw(); panel();
@@ -258,15 +254,14 @@
         var k = l.kind, st = l.style;
         h += '<h3>' + esc(SD().KINDS[k]) + '</h3><div class="dze-g">';
         if (k === 'text') h += f('Text', '<textarea data-p="l.text">' + esc(l.text || '') + '</textarea>', true) + chk('l.fit', 'Make smaller when it doesn’t fit');
-        if (k === 'countdown') h += f('Counts down to', input('l.source', 'text', ' list="dzeTimers" placeholder="Empty = the next service"'), true) + f('At zero, show', input('l.after', 'text', ' placeholder="Starting now"'), true) +
-          '<datalist id="dzeTimers">' + (opts.timerNames || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>';
-        if (k === 'clock') h += f('Shows', select2('l.format', [['ampm', '9:41 AM'], ['time', '9:41'], ['date', 'Sunday, November 22'], ['datetime', 'Date and time']]), true);
+        if (k === 'countdown') h += f('Counts down to (date and time)', input('l.at', 'datetime-local'), true) + f('At zero, show', input('l.after', 'text', ' placeholder="Now"'), true);
+        if (k === 'clock') h += f('Shows', select2('l.format', [['ampm', '9:41 AM'], ['time', '9:41'], ['date', 'Monday, November 23'], ['datetime', 'Date and time']]), true);
         if (k === 'image' || k === 'video') h += f(k === 'image' ? 'Picture' : 'Video (plays muted, loops)', select2('l.media', mediaOpts(k === 'image' ? 'image' : 'video')), true) + f('Fit', select2('l.fit', [['cover', 'Fill (crop)'], ['contain', 'Show it all']]), true);
         if (k === 'live') h += chk('l.sound', 'Sound (if the screen’s browser allows it)');
         if (k === 'qr') h += f('Link or text (what a phone opens)', '<textarea data-p="l.text" style="min-height:3rem">' + esc(l.text || '') + '</textarea>', true) +
           f('Code color', color('l.dark')) + f('Background (✕ = see-through)', color('l.light', true)) +
           '<p class="muted w" style="font-size:.8rem;margin:0">Dark on light scans best. Keep it at least about 300 px on a TV for phones across a room.</p>';
-        if (k === 'events' || k === 'services') h += f('How many', input('l.count', 'number', ' min="1" max="12"')) + (k === 'events' ? chk('l.groupDays', 'Group by day') : '');
+        if (k === 'events') h += f('How many', input('l.count', 'number', ' min="1" max="12"')) + chk('l.groupDays', 'Group by day');
         h += '</div>';
         if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr') {
           h += '<h3>Text style</h3><div class="dze-g">' + f('Font', select2('l.style.font', Object.keys(SD().FONTS).map(function (n) { return [n, n]; })), true) +
@@ -287,7 +282,7 @@
           '<div class="w" style="display:flex;gap:.3rem;flex-wrap:wrap"><button type="button" data-al="cx">Center ↔</button><button type="button" data-al="cy">Center ↕</button><button type="button" data-al="full">Fill the canvas</button></div></div>';
       }
       h += '<h3>Layers (top first)</h3><div class="dze-layers">' + d.layers.slice().reverse().map(function (x) {
-        var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.source || 'next service') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
+        var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.at ? x.at.replace('T', ' ') : 'no date set') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
         return '<div class="dze-lr' + (x.id === sel ? ' on' : '') + (x.hidden ? ' off' : '') + '" data-l="' + esc(x.id) + '"><span class="k">' + esc(SD().KINDS[x.kind]) + '</span><span class="n">' + esc(nm) + '</span>' +
           '<button type="button" data-act="hide" title="' + (x.hidden ? 'Show' : 'Hide') + '">' + (x.hidden ? '◌' : '●') + '</button><button type="button" data-act="up" title="Bring forward">↑</button>' +
           '<button type="button" data-act="down" title="Send backward">↓</button><button type="button" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button type="button" data-act="del" title="Delete (Del)">✕</button></div>';

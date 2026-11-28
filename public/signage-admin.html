@@ -66,14 +66,6 @@
   .pl { display: grid; grid-template-columns: 12rem 1fr auto auto auto; gap: 0.5rem; align-items: center; }
   .pl code { overflow-wrap: anywhere; font-size: 0.85em; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(127, 127, 127, 0.15); }
   @media (max-width: 700px) { .pl { grid-template-columns: 1fr auto; } .pl code { grid-column: 1 / -1; } }
-  #alertsCard.srp-off .srp-only { display: none; }   /* SRP format off: its settings out of the way */
-  .srp-acts { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
-  .srp-act { display: grid; grid-template-columns: 10rem 3.2rem 1fr 12rem auto; gap: 0.5rem; align-items: center; }
-  .srp-name { display: flex; align-items: center; gap: 0.45rem; } .srp-ic { width: 2.2rem; height: 2.2rem; border-radius: 50%; flex: none; }
-  .srp-dirs { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; } .srp-dirtext { font-weight: 600; }
-  .srp-act b { padding: 0.35rem 0.6rem; border-radius: 6px; color: #fff; text-align: center; text-transform: uppercase; font-size: 0.85em; letter-spacing: 0.04em; }
-  .srp-act input[type=color] { padding: 0.1rem; height: 2.2rem; }
-  @media (max-width: 700px) { .srp-act { grid-template-columns: 1fr 3.2rem; } .srp-act input:not([type=color]), .srp-act select, .srp-act button { grid-column: 1 / -1; } }
   .asrc .hook { grid-column: 1 / -1; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
   .asrc .hook code { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,0.15); font-size: 0.85em; }
   .asrc .more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.5rem; align-items: center; }
@@ -87,25 +79,24 @@
 <body>
 <header class="top"><h1>Signage content</h1>
   <a class="btn" href="/signage" target="_blank" rel="noopener">Open the player ↗</a>
-  <a class="btn hidden" id="dashLink" href="#" target="_blank" rel="noopener">Dashboard settings ↗</a>
   <button id="signOut" class="hidden">Sign out</button></header>
 <div id="gate" class="card gate hidden"><h2 id="gateTitle">Sign in</h2><p class="help" id="gateHelp">Use the signage tool’s password.</p>
   <form id="gateForm" class="row"><input id="gatePw" type="password" placeholder="Password" autocomplete="current-password"><button class="primary" id="gateBtn">Sign in</button></form>
   <p id="gateErr" class="bad"></p></div>
 <main id="app" class="hidden">
   <div class="card"><h2>Slides</h2>
-    <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Production dashboard pages show these when nothing is scheduled for a while (the dashboard’s Settings → Pages → Off-hours signage); <a href="/signage" target="_blank" rel="noopener">/signage</a> shows them on any screen.</p>
+    <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Open <a href="/signage" target="_blank" rel="noopener">/signage</a> on a screen to show them.</p>
     <div id="slides" class="slides"></div>
     <div class="add"><span class="muted">Add:</span>
       <button data-add="design" class="primary">+ Designed slide…</button>
       <button data-add="image">Picture</button><button data-add="video">Video</button><button data-add="web">Web page / Google Slides</button>
-      <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button>
+      <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="clock">Clock</button>
       <button data-add="live">Live video</button><button data-add="countdown">Countdown</button></div>
   </div>
   <div class="card"><h2>Screens and playlists</h2>
-    <p class="help">Different screens can show different slides: make a playlist for each kind of screen (the lobby, the green room, the kids’ wing…), open its link on those TVs, and choose in each slide which playlists show it (<i>Show on</i>). Slides for “All screens” show everywhere. A screen opened without a playlist (<code>/signage</code>) shows every slide.</p>
+    <p class="help">Different screens can show different slides: make a playlist for each kind of screen (the dispatch floor, the break room, the training room…), open its link on those TVs, and choose in each slide which playlists show it (<i>Show on</i>). Slides for “All screens” show everywhere. A screen opened without a playlist (<code>/signage</code>) shows every slide.</p>
     <div id="pls" class="pls"></div>
-    <div class="row" style="margin-top:0.5rem"><input id="plName" placeholder="New playlist, e.g. Lobby" style="max-width:18rem"><button id="plAdd">+ Add playlist</button></div>
+    <div class="row" style="margin-top:0.5rem"><input id="plName" placeholder="New playlist, e.g. Dispatch floor" style="max-width:18rem"><button id="plAdd">+ Add playlist</button></div>
   </div>
   <div class="card"><h2>Pictures and videos</h2>
     <p class="help">PNG, JPEG, GIF, WebP pictures and MP4, MOV, WebM videos (1920×1080 looks best). Drop files here or choose them.</p>
@@ -114,12 +105,12 @@
     <div id="media" class="media"></div>
   </div>
   <div class="card"><h2>Calendars</h2>
-    <p class="help">iCal addresses: in Google Calendar, a calendar’s Settings → “Secret address in iCal format”; in Planning Center Calendar, the calendar feed’s iCal link; Outlook: Publish calendar → ICS. Read every 15 minutes. The addresses stay on this computer; screens only get the events.</p>
+    <p class="help">iCal addresses: in Google Calendar, a calendar’s Settings → “Secret address in iCal format”; Outlook / Microsoft 365: Settings → Calendar → Shared calendars → Publish a calendar → ICS link. Read every 15 minutes. The addresses stay on this computer; screens only get the events.</p>
     <div id="cals"></div>
     <button id="addCal">+ Add calendar</button>
   </div>
   <div class="card" id="alertsCard"><h2>Emergency alerts (CAP)</h2>
-    <p class="help">Weather warnings and other emergency alerts in the Common Alerting Protocol. Serious ones fill the screen; the rest run along the top. Screens check every 15 seconds; this computer reads the sources at the time below. Alerts show on /signage and on pages while they’re showing signage.</p>
+    <p class="help">Weather warnings and other emergency alerts in the Common Alerting Protocol. Serious ones fill the screen; the rest run along the top. Screens check every 15 seconds; this computer reads the sources at the time below. Alerts cover everything on /signage, designed slides and live video included.</p>
     <div class="grid2">
       <label class="f"><span>Alerts</span><select data-a="enabled"><option value="false">Off</option><option value="true">On</option></select></label>
       <label class="f"><span>Show alerts that are at least</span><select data-a="minSeverity"><option value="Extreme">Extreme</option><option value="Severe">Severe</option><option value="Moderate">Moderate (watches and up)</option><option value="Minor">Minor (advisories and up)</option><option value="Unknown">Everything</option></select></label>
@@ -131,17 +122,13 @@
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Sources</h3>
     <div id="asrc"></div>
     <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button><button id="addHook">+ Webhook (alerting system pushes to us)</button></div>
-    <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This signage tool’s public address for webhooks (optional, e.g. your Cloudflare Tunnel or Tailscale Funnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
-    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">School safety format (SRP)</h3>
-    <p class="help">For schools and organizations that have adopted the Standard Response Protocol of the <a href="https://iloveuguys.org" target="_blank" rel="noopener">“I Love U Guys” Foundation</a>: an alert from a source with <i>SRP format</i> checked whose event, headline, instructions or description names <b>Hold, Secure</b> (or Lockout), <b>Lockdown, Evacuate</b> or <b>Shelter</b> fills the screen in that action’s format: its color, its icon, the action and its directive, then the alert’s own words. The icons, actions and directives are the Foundation’s and are shown as published (its terms of use: no changes to the actions and directives; Evacuate and Shelter may add local details).</p>
-    <div class="grid2"><label class="f"><span>SRP format</span><select id="srpOn"><option value="false">Off</option><option value="true">On</option></select></label></div>
-    <div id="srpActs" class="srp-acts srp-only"></div>
+    <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This signage tool’s public address for webhooks (optional, e.g. your Cloudflare Tunnel or Tailscale Funnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://signage-alerts.example.gov"></label>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
     <div id="aNow" class="muted">…</div>
     <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
   </div>
   <div class="card" id="liveCard"><h2>Live video and countdowns</h2>
-    <p class="help">Show the service (or any video feed) on the screens: as a <b>Live video</b> slide (the whole screen) and/or in a box in a corner over the slides. The feed comes into this computer through a USB capture box (SDI or HDMI), or from an encoder’s stream on the network. It only runs while a screen shows it. Screens are under a second behind (a few seconds on browsers that can’t do low latency, e.g. older iPhones).</p>
+    <p class="help">Show a video feed (a news channel, a camera, a briefing) on the screens: as a <b>Live video</b> slide (the whole screen) and/or in a box in a corner over the slides. The feed comes into this computer through a USB capture box (SDI or HDMI), or from an encoder’s stream on the network. It only runs while a screen shows it. Screens are under a second behind (a few seconds on browsers that can’t do low latency, e.g. older iPhones).</p>
     <div class="grid2">
       <label class="f"><span>Video source</span><select data-l="source"><option value="off">Off</option><option value="device">Capture device on this computer</option><option value="url">Stream from an encoder (address)</option></select></label>
       <label class="f lv-dev"><span>Video device</span><select data-l="video" id="lvVideo"></select></label>
@@ -155,22 +142,20 @@
     <div id="lvFrame" class="hidden" style="margin-top:0.6rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start"><img alt="A frame from the stream" style="max-width:20rem;width:100%;border-radius:8px;background:#000"><p class="muted" style="flex:1;min-width:14rem"></p></div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Live video box in a corner</h3>
     <div class="grid2">
-      <label class="f"><span>Show the box</span><select data-b="when"><option value="off">Never</option><option value="always">Always</option><option value="service">Only while a service is on</option><option value="noservice">Only when no service is on</option></select></label>
+      <label class="f"><span>Show the box</span><select data-b="when"><option value="off">Never</option><option value="always">Always</option></select></label>
       <label class="f"><span>Corner</span><select data-b="corner"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
       <label class="f"><span>Size</span><select data-b="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
       <label class="f"><span>Sound</span><select data-b="sound"><option value="false">Off</option><option value="true">On</option></select></label>
     </div>
     <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Countdown in a corner</h3>
-    <p class="help">Shown over the slides only while it’s counting down. For a full-screen countdown, add a <b>Countdown</b> slide.</p>
+    <p class="help">Shown over the slides only while it’s counting down to the date and time set here, from the minutes set before it. For a full-screen countdown, add a <b>Countdown</b> slide (or a countdown layer in a designed slide).</p>
     <div class="grid2">
-      <label class="f"><span>Count down to</span><select data-c="source"><option value="off">Off</option><option value="service">The next service (Planning Center)</option><option value="timer">A ProPresenter timer</option></select></label>
-      <label class="f cd-timer"><span>ProPresenter timer</span><input data-c="timer" list="timerNames" placeholder="e.g. Service Countdown"></label>
-      <label class="f cd-svc"><span>Show it from (minutes before)</span><input type="number" min="1" max="1440" data-c="within"></label>
-      <label class="f"><span>Label</span><input data-c="label" placeholder="Service starts in"></label>
-      <label class="f"><span>Corner</span><select data-c="corner"><option value="tr">Top right</option><option value="tl">Top left</option><option value="br">Bottom right</option><option value="bl">Bottom left</option></select></label>
+      <label class="f"><span>Countdown in a corner</span><select data-c="enabled"><option value="false">Off</option><option value="true">On</option></select></label>
+      <label class="f cd-on"><span>Counts down to (date and time)</span><input type="datetime-local" data-c="at"></label>
+      <label class="f cd-on"><span>Show it from (minutes before)</span><input type="number" min="1" max="43200" data-c="within"></label>
+      <label class="f cd-on"><span>Label</span><input data-c="label" placeholder="Starts in"></label>
+      <label class="f cd-on"><span>Corner</span><select data-c="corner"><option value="tr">Top right</option><option value="tl">Top left</option><option value="br">Bottom right</option><option value="bl">Bottom left</option></select></label>
     </div>
-    <p class="muted" id="ppMsg" style="margin-top:0.4rem"></p>
-    <datalist id="timerNames"></datalist>
   </div>
   <div class="card"><h2>Display</h2>
     <div class="grid2">
@@ -178,18 +163,15 @@
       <label class="f"><span>Between slides</span><select data-d="transition"><option value="fade">Fade</option><option value="cut">Cut</option></select></label>
       <label class="f"><span>Calendar events, the next (days)</span><input type="number" min="1" max="60" data-d="eventDays"></label>
       <label class="f"><span>Bar along the bottom</span><select data-d="ticker"><option value="true">On: clock and what’s next</option><option value="false">Off</option></select></label>
-      <label class="f"><span>In the bar: next service / rehearsal times</span><select data-d="tickerPlanTimes"><option value="true">Show</option><option value="false">Hide</option></select></label>
       <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
-      <label class="f"><span>A service without an end time lasts (minutes)</span><input type="number" min="15" max="360" data-d="serviceMinutes"></label>
     </div>
   </div>
   <div class="card"><h2>This signage tool</h2>
-    <p class="help">The production dashboard shows this tool’s player on its pages during off-hours (set there: Settings → Pages → Off-hours signage, with this tool’s address <code id="selfUrl"></code>). For the next service and rehearsal times in the bottom bar, this tool reads them from the dashboard.</p>
+    <p class="help">Screens open this tool’s player at <code id="selfUrl"></code> (add <code>?p=</code> and a playlist’s name for that playlist).</p>
     <div class="grid2">
-      <label class="f wide"><span>Production dashboard address (optional)</span><input id="dashUrl" placeholder="http://192.168.1.10:8080"></label>
       <label class="f wide"><span>ffmpeg program, for live video (empty = the one on the PATH)</span><input id="ffPath" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>
     </div>
-    <div class="row"><button id="dashTest">Test</button><button id="dashSave" class="primary">Save address</button><span id="dashMsg" class="muted"></span></div>
+    <div class="row"><button id="toolSave" class="primary">Save</button><span id="toolMsg" class="muted"></span></div>
   </div>
 </main>
 <div id="savebar" class="savebar hidden"><span class="muted" id="saveMsg">Unsaved changes</span><button id="discard">Discard</button><button id="save" class="primary">Save</button></div>
@@ -197,10 +179,9 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const H = { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' };
+  const H = { 'Content-Type': 'application/json', 'X-Signage-Admin': '1' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services', live: 'Live video', countdown: 'Countdown', design: 'Designed slide' };
-  const WHEN = { '': 'Any time', service: 'Only while a service is on', noservice: 'Only when no service is on' };
+  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', clock: 'Clock', live: 'Live video', countdown: 'Countdown', design: 'Designed slide' };
   const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   let content = null, saved = '', media = [], open = {}, calErr = {};
 
@@ -215,9 +196,9 @@
   let setupMode = false;
   async function showGate() {
     let st = {}; try { st = await (await fetch('/api/signage/session/status')).json(); } catch { /* offline */ }
-    setupMode = !st.hasPassword && st.canSetup;
+    setupMode = !st.hasPassword;
     $('gateTitle').textContent = setupMode ? 'Create a password' : 'Sign in';
-    $('gateHelp').textContent = setupMode ? 'This is the first visit: choose the password for the signage content area (at least 6 characters). It’s separate from the dashboard’s.' : (st.passwordHelp || 'Use the signage tool’s password.');
+    $('gateHelp').textContent = setupMode ? 'This is the first visit: choose the password for the signage content area (at least 6 characters).' : 'Use the signage tool’s password.';
     $('gateBtn').textContent = setupMode ? 'Create password' : 'Sign in';
     $('gatePw').autocomplete = setupMode ? 'new-password' : 'current-password';
     $('gate').classList.remove('hidden'); $('app').classList.add('hidden'); $('signOut').classList.add('hidden'); $('gatePw').focus();
@@ -231,27 +212,20 @@
   };
   $('signOut').onclick = async () => { await fetch('/api/signage/session/logout', { method: 'POST', headers: H, body: '{}' }).catch(() => {}); location.reload(); };
 
-  // ---- this tool: the dashboard address (for the next service times)
-  $('selfUrl').textContent = location.origin;
-  function drawTool(t) {
-    $('dashUrl').value = t.dashboardUrl || ''; $('ffPath').value = t.ffmpegPath || '';
-    const d = t.dashboard || {};
-    $('dashMsg').innerHTML = !t.dashboardUrl ? 'Not set: the bottom bar shows no service times.' : d.ok ? '<span class="ok">✓ Reading the service times</span>' : d.ok === false ? `<span class="bad">✗ ${esc(d.error)}</span>` : '';
-    if (t.dashboardUrl) { $('dashLink').href = t.dashboardUrl + '/settings'; $('dashLink').classList.remove('hidden'); } else $('dashLink').classList.add('hidden');
-  }
+  // ---- this tool: the ffmpeg location
+  $('selfUrl').textContent = location.origin + '/signage';
+  function drawTool(t) { $('ffPath').value = t.ffmpegPath || ''; }
   async function tool(path, opts) {
     const r = await fetch('/api/tool/' + path, opts), j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
     return j;
   }
-  $('dashTest').onclick = async () => { $('dashMsg').textContent = 'Checking…'; try { const j = await tool('test-dashboard', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value }) }); $('dashMsg').innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
-  $('dashSave').onclick = async () => { try { drawTool(await tool('settings', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value, ffmpegPath: $('ffPath').value }) })); } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
+  $('toolSave').onclick = async () => { try { drawTool(await tool('settings', { method: 'POST', headers: H, body: JSON.stringify({ ffmpegPath: $('ffPath').value }) })); $('toolMsg').innerHTML = '<span class="ok">✓ Saved</span>'; } catch (er) { $('toolMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
 
   async function load() {
     const j = await api('content');
     $('signOut').classList.remove('hidden');
     tool('settings').then(drawTool).catch(() => {});
-    loadTimerNames();
     content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
     $('app').classList.remove('hidden'); draw(); refreshAlerts();
   }
@@ -271,7 +245,6 @@
     if (s.days && s.days.length) parts.push(s.days.map(d => DAYS[d]).join(' '));
     if (s.from || s.to) parts.push((s.from || '…') + '–' + (s.to || '…'));
     if (s.startDate || s.endDate) parts.push((s.startDate || '…') + ' to ' + (s.endDate || '…'));
-    if (s.when) parts.push(s.when === 'service' ? 'during services' : 'outside services');
     if ((s.playlists || []).length) parts.push('on ' + s.playlists.map(id => (plOf(id) || {}).name || id).join(', '));
     return parts.length ? parts.join(' · ') : 'Always';
   }
@@ -284,6 +257,7 @@
     if (s.type === 'live') return `<div class="thumb" style="background:#000;color:#ff5a5a">● LIVE</div>`;
     if (s.type === 'design') return `<div class="thumb dz-thumb" data-dzthumb="${esc(s.id)}"></div>`;
     if (s.type === 'countdown') return `<div class="thumb" style="background:${esc(s.bg || '#0b0d10')};color:${esc(s.color || '#fff')}">0:00</div>`;
+    if (s.type === 'clock') return `<div class="thumb" style="background:${esc(s.bg || '#0b0d10')};color:${esc(s.color || '#fff')}">12:00</div>`;
     return `<div class="thumb">${esc(TYPE[s.type])}</div>`;
   }
   function field(label, html, wide) { return `<label class="f${wide ? ' wide' : ''}"><span>${label}</span>${html}</label>`; }
@@ -299,17 +273,18 @@
     if (s.type === 'text') h += field('Heading', `<input data-k="heading" value="${v('heading')}">`, true) + field('Text', `<textarea data-k="body">${v('body')}</textarea>`, true) +
       field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#14213d'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`);
     if (s.type === 'calendar') h += field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Coming up">`);
+    if (s.type === 'clock') h += field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#0b0d10'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`) +
+      `<div class="f wide muted">The time and the date, large. With no slides scheduled, the screens show this.</div>`;
     if (s.type === 'design') h += `<div class="f wide"><div class="dz-thumb" data-dzbig="${esc(s.id)}" style="aspect-ratio:16/9;width:100%;max-width:30rem;border-radius:8px"></div></div>` +
       `<div class="f wide"><div class="row"><button type="button" class="primary" data-design>Open the designer</button><span class="muted">Layers, pictures, text, countdowns, live video…</span></div></div>` +
       field('Bottom bar (clock and what’s next)', `<select data-k="bar"><option value="false" ${s.bar ? '' : 'selected'}>Hidden on this slide</option><option value="true" ${s.bar ? 'selected' : ''}>Shown over it</option></select>`);
     if (s.type === 'live') h += field('Fit', `<select data-k="fit"><option value="contain" ${s.fit === 'contain' ? 'selected' : ''}>Show it all (bars)</option><option value="cover" ${s.fit !== 'contain' ? 'selected' : ''}>Fill the screen (crop)</option></select>`) +
       field('Sound', `<select data-k="sound"><option value="false" ${s.sound ? '' : 'selected'}>Off</option><option value="true" ${s.sound ? 'selected' : ''}>On</option></select>`) +
-      `<div class="f wide muted">The video comes from the source under <b>Live video and countdowns</b> below. A live video slide on its own (e.g. “Only while a service is on”) stays on screen for as long as it’s scheduled. Sound needs the TV’s browser to allow it (see the README); otherwise it plays muted.</div>`;
-    if (s.type === 'countdown') h += field('Counts down to', `<input data-k="source" value="${v('source')}" list="timerNames" placeholder="Empty = the next service (Planning Center)">`) +
-      field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Service starts in">`) + field('At zero, show', `<input data-k="after" value="${v('after')}" placeholder="Starting now">`) +
+      `<div class="f wide muted">The video comes from the source under <b>Live video and countdowns</b> below. A live video slide on its own (e.g. scheduled for a time window) stays on screen for as long as it’s scheduled. Sound needs the TV’s browser to allow it (see the README); otherwise it plays muted.</div>`;
+    if (s.type === 'countdown') h += field('Counts down to (date and time)', `<input type="datetime-local" data-k="at" value="${v('at')}">`) +
+      field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="e.g. Go-live in">`) + field('At zero, show', `<input data-k="after" value="${v('after')}" placeholder="Now">`) +
       field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#0b0d10'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`) +
-      `<div class="f wide muted">Leave “Counts down to” empty for the next service time from Planning Center, or type a ProPresenter timer’s name (the list shows the timers ProPresenter has now, through the dashboard).</div>`;
-    h += field('Show', `<select data-k="when">${Object.entries(WHEN).map(([k, t]) => `<option value="${k}" ${(s.when || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`);
+      `<div class="f wide muted">The screens count down by their own clock (set to this computer’s time). Give the slide a last day so it stops showing after the time.</div>`;
     h += field(s.type === 'video' ? 'Show for (seconds; blank = the whole video)' : 'Show for (seconds; blank = the default)', `<input type="number" min="3" max="3600" data-k="seconds" value="${s.seconds == null ? '' : s.seconds}">`);
     if ((content.playlists || []).length) h += `<div class="f wide"><span>Show on</span><div class="chips"><button type="button" class="chip${(s.playlists || []).length ? '' : ' on'}" data-pls="">All screens</button>` +
       content.playlists.map(p => `<button type="button" class="chip${(s.playlists || []).includes(p.id) ? ' on' : ''}" data-pls="${esc(p.id)}">${esc(p.name)}</button>`).join('') + `</div></div>`;
@@ -327,19 +302,19 @@
         <button class="icon" data-mv="-1" title="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon" data-mv="1" title="Move down" ${i < content.slides.length - 1 ? '' : 'disabled'}>↓</button>
         <button data-edit>${open[s.id] ? 'Done' : 'Edit'}</button><button class="icon" data-del title="Remove">✕</button></div>
       ${open[s.id] ? `<div class="slide-body">${slideBody(s, i)}</div>` : ''}</div>`).join('')
-      : '<p class="muted">No slides yet: the player shows the clock and the next service times. Add a slide below.</p>';
+      : '<p class="muted">No slides yet: the player shows the clock. Add a slide below.</p>';
     // designed slides: small pictures drawn by the same renderer as the screens
     thumbs.forEach(a => a.destroy()); thumbs = [];
     box.querySelectorAll('[data-dzthumb],[data-dzbig]').forEach(t => { const sl = content.slides.find(x => x.id === (t.dataset.dzthumb || t.dataset.dzbig)); if (sl && window.Designer) thumbs.push(Designer.thumb(t, sl.design)); });
   }
-  let thumbs = [], preview = { planTimes: [], events: [] }, timerList = [];
-  async function previewData() {   // the real upcoming services and events, for the designer's preview
-    try { const r = await fetch('/api/signage/now'); const j = await r.json(); preview = { planTimes: j.planTimes || [], events: j.events || [] }; } catch { /* offline */ }
+  let thumbs = [], preview = { events: [] };
+  async function previewData() {   // the real upcoming events, for the designer's preview
+    try { const r = await fetch('/api/signage/now'); const j = await r.json(); preview = { events: j.events || [] }; } catch { /* offline */ }
     return preview;
   }
   async function openDesigner(s) {
     await previewData();
-    Designer.open(s.design, { title: s.title || 'Designed slide', media, data: preview, timerNames: timerList,
+    Designer.open(s.design, { title: s.title || 'Designed slide', media, data: preview,
       onDone: d => { s.design = d; draw(); } });
   }
   $('slides').addEventListener('click', e => {
@@ -375,7 +350,7 @@
     if (t === 'design') {   // from a template, then straight into the designer
       return Designer.pickTemplate((d, tpl) => {
         const s = { id: 's' + Date.now().toString(36), type: 'design', title: tpl && tpl.id !== 'blank' ? tpl.name : '', enabled: true, media: '', url: '', fit: 'cover', seconds: null, heading: '', body: '',
-          bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: '', sound: false, source: '', after: '', bar: false, design: d };
+          bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', sound: false, at: '', after: '', bar: false, design: d };
         // fill the template's pictures/videos with the first uploaded ones, as a start
         const img = media.find(m => m.type === 'image'), vid = media.find(m => m.type === 'video');
         if (d.bg.kind === 'image' && img) d.bg.media = img.name; if (d.bg.kind === 'video' && vid) d.bg.media = vid.name;
@@ -384,7 +359,7 @@
       });
     }
     const s = { id: 's' + Date.now().toString(36), type: t, title: '', enabled: true, media: '', url: '', fit: t === 'live' ? 'contain' : 'cover', seconds: null, heading: '', body: '',
-      bg: t === 'countdown' ? '#0b0d10' : '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: t === 'live' ? 'service' : '', sound: false, source: '', after: '' };
+      bg: t === 'countdown' || t === 'clock' ? '#0b0d10' : '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', sound: false, at: '', after: '' };
     content.slides.push(s); open[s.id] = true; draw();
   });
 
@@ -404,7 +379,7 @@
     const one = (i) => {
       if (i >= files.length) { $('upMsg').textContent = 'Uploaded ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '.'; $('upBar').style.width = '0'; return; }
       const f = files[i], x = new XMLHttpRequest();
-      x.open('POST', '/api/signage/admin/upload?name=' + encodeURIComponent(f.name)); x.setRequestHeader('X-Dashboard-Admin', '1');
+      x.open('POST', '/api/signage/admin/upload?name=' + encodeURIComponent(f.name)); x.setRequestHeader('X-Signage-Admin', '1');
       x.upload.onprogress = ev => { if (ev.lengthComputable) { $('upBar').style.width = (ev.loaded / ev.total * 100) + '%'; $('upMsg').textContent = 'Uploading ' + f.name + '…'; } };
       x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) { media = j.media; draw(); one(i + 1); } else { $('upMsg').textContent = '✗ ' + f.name + ': ' + (j.error || 'HTTP ' + x.status); } };
       x.onerror = () => { $('upMsg').textContent = '✗ ' + f.name + ': the upload stopped'; };
@@ -420,7 +395,7 @@
 
   // ---- calendars
   function drawCals() {
-    $('cals').innerHTML = content.calendars.map((c, i) => `<div class="cal" data-c="${i}"><input data-ck="name" value="${esc(c.name)}" placeholder="Name, e.g. Church calendar">
+    $('cals').innerHTML = content.calendars.map((c, i) => `<div class="cal" data-c="${i}"><input data-ck="name" value="${esc(c.name)}" placeholder="Name, e.g. Training calendar">
       <input data-ck="url" value="${esc(c.url)}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"><input type="color" data-ck="color" value="${esc(c.color || '#4ea1ff')}">
       <button data-test>Test</button><button class="icon" data-delc title="Remove">✕</button>
       <div class="muted" data-res style="grid-column:1/-1">${calErr[c.url] ? '<span class="bad">✗ ' + esc(calErr[c.url]) + '</span>' : ''}</div></div>`).join('') || '<p class="muted">No calendars yet.</p>';
@@ -448,32 +423,30 @@
     $('asrc').innerHTML = a.sources.map((s, i) => { const st = aStatus[i];
       const res = `<div class="muted" data-sres style="grid-column:1/-1">${st && st.ok === false ? '<span class="bad">✗ ' + esc(st.error) + '</span>' : st && st.ok ? (s.kind === 'webhook' ? `<span class="ok">✓ Last message ${esc(new Date(st.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}: ${esc(st.note)} · ${st.count} showing</span>` : `<span class="ok">✓ Reading it: ${st.count} showing</span>`) : ''}</div>`;
       if (s.kind === 'webhook') return `<div class="asrc" data-s="${i}"><div class="k">Webhook (pushed by an alerting system)</div>
-      <input data-sk="name" value="${esc(s.name)}" placeholder="Name, e.g. School alerts">
-      <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Main Campus">
+      <input data-sk="name" value="${esc(s.name)}" placeholder="Name, e.g. County alerting system">
+      <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson">
       <select data-sk="severity" title="When a message doesn’t say how serious it is">${['Extreme', 'Severe', 'Moderate', 'Minor'].map(v => `<option value="${v}"${s.severity === v ? ' selected' : ''}>No level given: ${v}</option>`).join('')}</select>
       <button data-stest>Check</button><button class="icon" data-sdel title="Remove">✕</button>
       <div class="hook">${s.token ? `<code>${esc(base + '/api/signage/cap-webhook/' + s.token)}</code><button data-hcopy>Copy</button><button data-hnew title="The old address stops working">New secret</button><button data-hclear>Take down what it sent</button>` : '<span class="muted">Save to get this webhook’s address.</span>'}</div>
       <div class="more"><label class="f"><span>Show an alert with no end time for (minutes)</span><input type="number" min="5" max="1440" data-sk="minutes" value="${esc(s.minutes || 60)}"></label>
       <label class="f"><span>Test and drill messages</span><select data-sk="tests"><option value="false"${s.tests ? '' : ' selected'}>Don’t show</option><option value="true"${s.tests ? ' selected' : ''}>Show, marked TEST</option></select></label>
-      <label class="f" style="grid-column:1/-1"><span>Only these alert types (comma-separated; empty = all). The webhook doesn’t say if an alert is silent: list only types meant for everyone to see</span><input data-sk="only" value="${esc(s.only || '')}" placeholder="Lockdown, Shelter in Place, Evacuate, Severe Weather"></label>
+      <label class="f" style="grid-column:1/-1"><span>Only these alert types (comma-separated; empty = all). The webhook doesn’t say if an alert is silent: list only types meant for everyone to see</span><input data-sk="only" value="${esc(s.only || '')}" placeholder="Shelter in Place, Evacuation, Hazmat, Severe Weather"></label>
       <label class="f" style="grid-column:1/-1"><span>Its own JSON fields (only if it doesn’t send CAP and the alert shows wrong): field=path, …</span><input data-sk="fields" value="${esc(s.fields || '')}" placeholder="event=alert.type, headline=alert.title, description=alert.message, severity=alert.priority, area=building"></label></div>
-      <label class="row muted srp-only" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
       ${res}</div>`;
       return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
       <input data-sk="name" value="${esc(s.name)}" placeholder="${s.kind === 'nws' ? 'Weather' : 'Name, e.g. County EMA'}">
       ${s.kind === 'nws' ? `<input data-sk="area" value="${esc(s.area)}" placeholder="Area: TN, or TNC001 / TNZ062, or 36.10,-84.13">` : `<input data-sk="url" value="${esc(s.url)}" placeholder="https://… (CAP 1.2 XML, ATOM or GeoJSON)">`}
       <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson, 047001">
       <button data-stest>Test</button><button class="icon" data-sdel title="Remove">✕</button>
-      <label class="row muted srp-only" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
       ${res}</div>`; }).join('')
-      || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude. For a school or district alerting system that sends webhooks, add a Webhook.</p>';
+      || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude. For an alerting system that sends webhooks instead of publishing a feed, add a Webhook.</p>';
   }
   document.querySelectorAll('input[data-a]:not([type=number])').forEach(el => el.addEventListener('input', () => { content.alerts[el.dataset.a] = el.value; dirty(); }));
   document.querySelectorAll('[data-a]').forEach(el => el.addEventListener('change', () => {
     const k = el.dataset.a; content.alerts[k] = k === 'enabled' ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
   $('asrc').addEventListener('input', e => { const el = e.target.closest('[data-s]'), k = e.target.dataset.sk; if (el && k) { const t = e.target;
-    content.alerts.sources[+el.dataset.s][k] = k === 'srp' ? t.checked : k === 'tests' ? t.value === 'true' : t.type === 'number' ? Number(t.value) : t.value; dirty(); } });
+    content.alerts.sources[+el.dataset.s][k] = k === 'tests' ? t.value === 'true' : t.type === 'number' ? Number(t.value) : t.value; dirty(); } });
   $('asrc').addEventListener('click', async e => {
     const el = e.target.closest('[data-s]'); if (!el) return;
     const i = +el.dataset.s;
@@ -489,12 +462,12 @@
   });
   $('addNws').onclick = () => { content.alerts.sources.push({ name: 'Weather', kind: 'nws', area: '', url: '', match: '' }); draw(); };
   $('addCap').onclick = () => { content.alerts.sources.push({ name: '', kind: 'url', area: '', url: '', match: '' }); draw(); };
-  $('addHook').onclick = () => { content.alerts.sources.push({ name: 'School alerts', kind: 'webhook', area: '', url: '', match: '', token: '', minutes: 60, severity: 'Severe', tests: false, fields: '', only: '' }); draw(); $('saveMsg').textContent = 'Save to get the webhook’s address'; };
+  $('addHook').onclick = () => { content.alerts.sources.push({ name: 'Alerting system', kind: 'webhook', area: '', url: '', match: '', token: '', minutes: 60, severity: 'Severe', tests: false, fields: '', only: '' }); draw(); $('saveMsg').textContent = 'Save to get the webhook’s address'; };
   async function refreshAlerts() {
     try {
       const j = await api('alerts'); aStatus = j.status || [];
       $('aNow').innerHTML = !content.alerts.enabled && !j.active.length ? 'Alerts are off.' : j.active.length ? '<div class="alist">' + j.active.map(a =>
-        `<div><span class="sv sv-${esc(a.severity)}">${esc(a.severity)}</span><b>${esc(a.event)}</b>${a.test ? ' (test)' : ''}${a.srp ? ' · SRP ' + esc(a.srp[0].toUpperCase() + a.srp.slice(1)) + ' format' : a.takeover ? ' · fills the screen' : ' · top strip'}${a.expires ? ' · until ' + esc(new Date(a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}<br><small class="muted">${esc((a.area || '').slice(0, 160))}</small></div>`).join('') + '</div>'
+        `<div><span class="sv sv-${esc(a.severity)}">${esc(a.severity)}</span><b>${esc(a.event)}</b>${a.test ? ' (test)' : ''}${a.takeover ? ' · fills the screen' : ' · top strip'}${a.expires ? ' · until ' + esc(new Date(a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}<br><small class="muted">${esc((a.area || '').slice(0, 160))}</small></div>`).join('') + '</div>'
         : 'Nothing active.';
       if (JSON.stringify(content) === saved) drawAlerts();   // don't redraw over unsaved typing
     } catch { /* signed out */ }
@@ -532,34 +505,6 @@
     }
   });
 
-  // ---- SRP format
-  const SRP = [['hold', 'Hold'], ['secure', 'Secure'], ['lockdown', 'Lockdown'], ['evacuate', 'Evacuate'], ['shelter', 'Shelter']];
-  function drawSrp() {
-    const r = content.alerts.srp || {};
-    $('srpOn').value = String(!!r.enabled);
-    $('alertsCard').classList.toggle('srp-off', !r.enabled);
-    const pics = media.filter(m => m.type === 'image');
-    $('srpActs').innerHTML = SRP.map(([k, nm]) => { const x = r[k] || {};
-      const local = k === 'evacuate' || k === 'shelter', icon = x.icon || 'official';
-      return `<div class="srp-act" data-srp="${k}"><span class="srp-name"><img src="/signage/srp/${k}.png" alt="" class="srp-ic"><b style="background:${esc(x.color || '#555')}">${nm}</b></span>` +
-        `<input type="color" data-sf="color" value="${esc(x.color || '#555555')}" title="Color (the Foundation’s by default)">` +
-        `<span class="srp-dirs"><span class="srp-dirtext">“${esc(x.text || '')}”</span>${local ? `<input data-sf="local" value="${esc(x.local || '')}" placeholder="${k === 'evacuate' ? 'Local details (optional), e.g. To the football field' : 'Local details (optional), e.g. Tornado: interior hallways'}">` : ''}</span>` +
-        `<select data-sf="icon" title="Icon"><option value="official" ${icon === 'official' ? 'selected' : ''}>The SRP icon</option><option value="none" ${icon === 'none' ? 'selected' : ''}>No icon</option>` +
-        `${pics.map(m => `<option ${m.name === icon ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` +
-        `<button type="button" data-srptest="${k}">Test</button></div>`; }).join('') + `<p class="muted" style="font-size:0.85em;margin:0.2rem 0 0">SRP icons, actions and directives: © The “I Love U Guys” Foundation; trademarks of the Foundation. Used under its <a href="https://iloveuguys.org/Legal-Stuff.html#Terms-and-Conditions" target="_blank" rel="noopener">terms of use</a> (see <code>signage-tool/public/srp/NOTICE.txt</code>).</p>`;
-  }
-  $('srpOn').onchange = () => { content.alerts.srp.enabled = $('srpOn').value === 'true'; $('alertsCard').classList.toggle('srp-off', !content.alerts.srp.enabled); dirty(); };
-  $('srpActs').addEventListener('input', e => {
-    const row = e.target.closest('[data-srp]'), f = e.target.dataset.sf; if (!row || !f) return;
-    content.alerts.srp[row.dataset.srp][f] = e.target.value; if (f === 'color') row.querySelector('b').style.background = e.target.value; dirty();
-  });
-  $('srpActs').addEventListener('click', async e => {
-    const b = e.target.closest('[data-srptest]'); if (!b) return;
-    if (JSON.stringify(content) !== saved) { $('testMsg').textContent = 'Save first, then test.'; return; }
-    try { await api('send-test-alert', { method: 'POST', headers: H, body: JSON.stringify({ seconds: 60, srp: b.dataset.srptest }) }); $('testMsg').textContent = `Test ${b.dataset.srptest} showing on screens for 1 minute (within 15 seconds). “End the test” stops it.`; refreshAlerts(); }
-    catch (er) { $('testMsg').textContent = '✗ ' + er.message; }
-  });
-
   // ---- live video and countdowns
   let devs = null, lvPrev = null;
   function opts(list, cur, none) {
@@ -573,12 +518,11 @@
     $('lvVideo').innerHTML = opts(devs && devs.video, L.video, devs ? '— choose —' : 'Press “Find devices”');
     $('lvAudio').innerHTML = opts(devs && devs.audio, L.audio, 'No sound');
     document.querySelectorAll('[data-b]').forEach(el => { el.value = String(B[el.dataset.b]); });
-    document.querySelectorAll('[data-c]').forEach(el => { el.value = C[el.dataset.c] ?? ''; });
     document.querySelectorAll('.lv-dev').forEach(el => el.classList.toggle('hidden', L.source !== 'device'));
     document.querySelectorAll('.lv-url').forEach(el => el.classList.toggle('hidden', L.source !== 'url'));
     document.querySelectorAll('.lv-on').forEach(el => el.classList.toggle('hidden', L.source === 'off'));
-    document.querySelectorAll('.cd-timer').forEach(el => el.classList.toggle('hidden', C.source !== 'timer'));
-    document.querySelectorAll('.cd-svc').forEach(el => el.classList.toggle('hidden', C.source !== 'service'));
+    document.querySelectorAll('[data-c]').forEach(el => { el.value = el.dataset.c === 'enabled' ? String(!!C.enabled) : C[el.dataset.c] ?? ''; });
+    document.querySelectorAll('.cd-on').forEach(el => el.classList.toggle('hidden', !C.enabled));
   }
   const lvSet = (el, obj, k) => { obj[k] = el.type === 'number' ? Number(el.value) : el.value === 'true' ? true : el.value === 'false' ? false : el.value; dirty(); };
   document.querySelectorAll('[data-l]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { lvSet(el, content.live, el.dataset.l); if (el.tagName === 'SELECT') drawLive(); }));
@@ -634,21 +578,13 @@
     } catch { /* signed out */ }
     setTimeout(lvStatus, 2000);
   }
-  async function loadTimerNames() {
-    try {
-      const t = await api('timer-names');
-      timerList = t.names; $('timerNames').innerHTML = t.names.map(n => `<option value="${esc(n)}">`).join('');
-      $('ppMsg').innerHTML = t.connected ? `ProPresenter timers (through the dashboard): ${t.names.map(esc).join(', ') || 'none'}` : `ProPresenter timers aren’t available: ${esc(t.error || 'not connected')}. They come through the production dashboard (its address is under “This signage tool”).`;
-    } catch { /* signed out */ }
-  }
-
   // ---- display
   function drawDisplay() { document.querySelectorAll('[data-d]').forEach(el => { const v = content.display[el.dataset.d]; el.value = typeof v === 'boolean' ? String(v) : v; }); }
   document.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
     const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
 
-  function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawAlerts(); drawSrp(); drawLive(); drawDisplay(); dirty(); }
+  function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawAlerts(); drawLive(); drawDisplay(); dirty(); }
   load().catch(() => {});
 })();
 </script>
