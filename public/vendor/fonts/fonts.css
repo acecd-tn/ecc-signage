@@ -1,0 +1,6 @@
+/* Fonts for the signage player and editor: variable weights, Latin, SIL Open Font License 1.1 (see *-OFL.txt).
+   From Fontsource 5.3.0 (@fontsource-variable/inter, montserrat, oswald, playfair-display). */
+@font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/signage/vendor/fonts/inter.woff2) format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-style: normal; font-display: swap; font-weight: 100 900; src: url(/signage/vendor/fonts/montserrat.woff2) format('woff2'); }
+@font-face { font-family: 'Oswald'; font-style: normal; font-display: swap; font-weight: 200 700; src: url(/signage/vendor/fonts/oswald.woff2) format('woff2'); }
+@font-face { font-family: 'Playfair Display'; font-style: normal; font-display: swap; font-weight: 400 900; src: url(/signage/vendor/fonts/playfair-display.woff2) format('woff2'); }

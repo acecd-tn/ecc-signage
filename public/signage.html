@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signage</title>
+<link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
+<script src="/signage/vendor/qrcode.js"></script>
+<script src="/signage/design.js"></script>
+<style>
+  /* Off-hours signage player: slides fill the screen, a bar along the bottom keeps the next service times */
+  :root { --bg: #0b0d10; --text: #f2f4f7; --muted: #9aa4b2; --accent: #4ea1ff; --live: #34d17a; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: clamp(10px, 1vw, 40px); }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; cursor: none; }
+  .dzwrap { position: absolute; inset: 0; overflow: hidden; background: #000; }
+  .dz-live video { object-fit: cover; }
+  /* Stacking, bottom to top: slides (#stage, its own stacking context so no design layer can rise above the rest),
+     the bottom bar (2), the live box (3), the corner countdown (4), the alert strip (5), a full-screen alert (10) */
+  #stage { position: absolute; inset: 0; top: var(--top, 0); bottom: var(--bar, 0); z-index: 0; isolation: isolate; }
+  .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 0.9s ease; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .layer.on { opacity: 1; }
+  body.cut .layer { transition: none; }
+  .layer img, .layer video { width: 100%; height: 100%; object-fit: cover; background: #000; }
+  .layer.contain img, .layer.contain video { object-fit: contain; }
+  .layer iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  .text { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 6rem 8rem; gap: 2.4rem; }
+  .text h1 { font-size: 6rem; line-height: 1.05; font-weight: 800; letter-spacing: -0.01em; }
+  .text p { font-size: 3rem; line-height: 1.35; white-space: pre-line; opacity: 0.92; }
+  .list { width: 100%; height: 100%; padding: 4.5rem 7rem; display: flex; flex-direction: column; gap: 1.6rem; }
+  .list h2 { font-size: 4rem; font-weight: 800; margin-bottom: 0.6rem; }
+  .day { font-size: 2rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-top: 1rem; }
+  .ev { display: grid; grid-template-columns: 14rem 1fr; gap: 2rem; align-items: baseline; font-size: 2.8rem; }
+  .ev .t { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ev .n { font-weight: 700; }
+  .ev .n small { display: block; font-size: 0.6em; font-weight: 500; color: var(--muted); }
+  .ev .dot { display: inline-block; width: 0.55em; height: 0.55em; border-radius: 50%; margin-right: 0.5em; vertical-align: 0.1em; }
+  .svc { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2rem; text-align: center; padding: 4rem; }
+  .svc .clock { font-size: 13rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .svc .date { font-size: 3rem; color: var(--muted); }
+  .svc .next { margin-top: 3rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 1.4rem 3rem; font-size: 3rem; }
+  .svc .next b { display: block; font-size: 1.1em; }
+  .svc .next span { color: var(--muted); font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5.2rem; display: flex; align-items: center; gap: 2.4rem; padding: 0 2.4rem;
+    background: linear-gradient(180deg, rgba(20, 24, 31, 0.86), rgba(9, 11, 15, 0.96)); border-top: 1px solid rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-size: 2rem; white-space: nowrap; overflow: hidden; z-index: 2; }
+  #bar.hidden { display: none; }
+  #barClock { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 2.4rem; }
+  #barNext { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  #barNext b { color: var(--text); font-weight: 700; }
+  #barNext .tag { color: #04150b; background: var(--live); font-size: 0.7em; font-weight: 800; padding: 0.1em 0.45em; border-radius: 0.3em; margin-right: 0.5em; vertical-align: 0.15em; letter-spacing: 0.06em; }
+  /* Emergency alerts (CAP): a strip along the top, or the whole screen for the serious ones */
+  .sev-Extreme { --sev: #d1242f; --sev-ink: #fff; } .sev-Severe { --sev: #e8650a; --sev-ink: #fff; }
+  .sev-Moderate { --sev: #f2c200; --sev-ink: #1a1400; } .sev-Minor, .sev-Unknown { --sev: #2f81f7; --sev-ink: #fff; }
+  #abanner { position: absolute; left: 0; right: 0; top: 0; height: 5.6rem; display: flex; align-items: center; gap: 1.6rem; padding: 0 2rem;
+    background: var(--sev); color: var(--sev-ink); font-size: 2.3rem; white-space: nowrap; overflow: hidden; z-index: 5; }
+  #abanner .ico { font-weight: 900; font-size: 1.1em; flex: none; }
+  #abanner .cnt { flex: none; font-size: 0.75em; font-weight: 700; opacity: 0.85; }
+  #abanner .run { flex: 1; min-width: 0; overflow: hidden; }
+  #abanner .run span { display: inline-block; padding-right: 4rem; }
+  #abanner .run span.move { animation: crawl var(--dur, 20s) linear infinite; }
+  @keyframes crawl { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  #alert { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: #0b0d10; color: #fff; }
+  #alert .ah { background: var(--sev); color: var(--sev-ink); padding: 2rem 5rem; display: flex; align-items: center; gap: 2.4rem; animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { filter: brightness(1.25); } }
+  #alert .ah h1 { font-size: 6.4rem; line-height: 1; font-weight: 900; text-transform: uppercase; letter-spacing: 0.01em; flex: 1; min-width: 0; }
+  #alert .ah .tag { font-size: 2.2rem; font-weight: 800; border: 0.25rem solid currentColor; border-radius: 0.6rem; padding: 0.3rem 0.9rem; flex: none; }
+  #alert .ah .cnt { font-size: 2.2rem; font-weight: 700; flex: none; }
+  #alert .ah h1.mid { font-size: 5rem; } #alert .ah h1.lng { font-size: 4rem; }
+  #alert .ab { flex: 1; min-height: 0; overflow: hidden; padding: 2.4rem 5rem 1rem; display: flex; flex-direction: column; gap: 1.5rem; border-left: 1.2rem solid var(--sev); }
+  #alert .ab h2 { font-size: 3rem; line-height: 1.2; font-weight: 700; color: #e6eaf0; }
+  #alert .meta { font-size: 2.6rem; color: #c9d1db; display: flex; flex-wrap: wrap; gap: 0.6rem 3rem; }
+  #alert .meta b { color: #fff; }
+  #alert .ins { font-size: 3.2rem; line-height: 1.3; font-weight: 700; white-space: pre-line; color: #fff; }
+  #alert .desc { font-size: 2.5rem; line-height: 1.35; white-space: pre-line; color: #c9d1db; overflow: hidden; flex: 1; min-height: 0;
+    -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+  #alert.long .ins { font-size: 2.7rem; } #alert.long .desc { font-size: 2.1rem; } #alert.long .ab h2 { font-size: 2.5rem; }
+  #alert .af { padding: 1.2rem 5rem 1.6rem; font-size: 2rem; color: #95a0ae; border-left: 1.2rem solid var(--sev); }
+  /* Live video (slide or a box in a corner) and countdowns */
+  .livew { position: relative; width: 100%; height: 100%; background: #000; }
+  .livew video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .layer:not(.contain) .livew video { object-fit: cover; }
+  .lmsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa4b2; font-size: 2.2rem; text-align: center; padding: 2rem; }
+  #lbox { position: absolute; z-index: 3; background: #000; border-radius: 0.8rem; overflow: hidden; box-shadow: 0 0.6rem 2.4rem rgba(0,0,0,0.6); aspect-ratio: 16 / 9; }
+  #lbox .lmsg { font-size: 1.4rem; }
+  #lbox.small { width: 24%; } #lbox.medium { width: 34%; } #lbox.large { width: 46%; }
+  .tl { top: calc(var(--top, 0px) + 2rem); left: 2rem; } .tr { top: calc(var(--top, 0px) + 2rem); right: 2rem; }
+  .bl { bottom: calc(var(--bar, 0px) + 2rem); left: 2rem; } .br { bottom: calc(var(--bar, 0px) + 2rem); right: 2rem; }
+  .cd { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem; text-align: center; padding: 4rem; }
+  .cd .cdl { font-size: 4.4rem; font-weight: 700; opacity: 0.9; }
+  .cd .cdt { font-size: 19rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.02em; }
+  .cd .cdt.word { font-size: 9rem; letter-spacing: 0; }
+  #ccd { position: absolute; z-index: 4; background: rgba(13, 16, 20, 0.88); border: 1px solid #2a313c; border-radius: 0.8rem; padding: 1rem 1.8rem; text-align: center; }
+  #ccd .cdl { font-size: 1.7rem; color: var(--muted); font-weight: 700; }
+  #ccd .cdt { font-size: 4.4rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  /* SRP (Standard Response Protocol) format for an alert that names one of its actions: the action's color, the action
+     and its directive, large; the school's icon if one is chosen; then the alert's own words */
+  #alert.srp { background: var(--srp); color: #fff; padding: 3.6rem 6rem 3rem; justify-content: space-between; gap: 2rem; animation: srpPulse 2.4s ease-in-out infinite; }
+  @keyframes srpPulse { 50% { box-shadow: inset 0 0 0 1.6rem rgba(255, 255, 255, 0.22); } }
+  #alert.srp .srp-top { display: flex; gap: 2rem; align-items: center; font-size: 2.4rem; font-weight: 800; min-height: 3rem; }
+  #alert.srp .srp-top .tag { border: 0.25rem solid currentColor; border-radius: 0.6rem; padding: 0.2rem 0.9rem; }
+  #alert.srp .srp-main { flex: 1; display: flex; align-items: center; gap: 5rem; min-height: 0; }
+  #alert.srp .srp-icon { height: 36vh; width: auto; max-width: 34vw; object-fit: contain; flex: none; filter: drop-shadow(0 1rem 3rem rgba(0, 0, 0, 0.25)); }
+  #alert.srp .srp-icon { height: calc(36vh * var(--srpk, 1)); }
+  #alert.srp .srp-icon.official { width: calc(36vh * var(--srpk, 1)); border-radius: 50%; filter: none; box-shadow: 0 0 0 1.2rem #fff, 0 1.6rem 4rem rgba(0, 0, 0, 0.3); }   /* the Foundation's icon, as is, in a circle */
+  #alert.srp .srp-local { font-size: calc(4rem * var(--srpk, 1)); font-weight: 700; margin-top: 1.6rem; line-height: 1.2; }
+  #alert.srp h1 { font-size: calc(15rem * var(--srpk, 1)); line-height: 0.95; font-weight: 900; text-transform: uppercase; letter-spacing: -0.01em; margin: 0; }
+  #alert.srp h1.lng { font-size: calc(11rem * var(--srpk, 1)); }
+  #alert.srp .srp-dir { font-size: calc(5.4rem * var(--srpk, 1)); font-weight: 700; margin-top: 2.2rem; line-height: 1.15; }
+  #alert.srp .srp-main > div { min-width: 0; }
+  #alert.srp .srp-more { flex: none; font-size: 3rem; font-weight: 600; white-space: pre-line; max-height: 24vh; overflow: hidden; line-height: 1.3; }
+  #alert.srp .srp-foot { font-size: 2.2rem; opacity: 0.88; }
+  .hidden { display: none !important; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 2.4rem; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="layer" id="L0"></div><div class="layer" id="L1"></div></div>
+<div id="lbox" class="hidden"></div>
+<div id="ccd" class="hidden"><div class="cdl"></div><div class="cdt"></div></div>
+<div id="bar"><span id="barClock"></span><span id="barNext"></span></div>
+<div id="abanner" class="hidden"></div>
+<div id="alert" class="hidden"></div>
+<div id="msg">Loading…</div>
+<script>
+/* Plain older JavaScript (like the dashboard's pages), for older TV browsers. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function hm(t) { var d = new Date(t), h = d.getHours() % 12 || 12; return h + ':' + pad(d.getMinutes()) + ' ' + (d.getHours() >= 12 ? 'PM' : 'AM'); }
+  function dayName(t) {
+    var d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+    var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400e3);
+    return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  }
+  // This screen's playlist: /signage?p=lobby (none: every slide)
+  var PLAYLIST = (/[?&]p=([^&#]+)/.exec(location.search) || [])[1] ? decodeURIComponent(/[?&]p=([^&#]+)/.exec(location.search)[1]) : '';
+  var data = null, list = [], idx = -1, front = 0, timer = null, video = null, skew = 0, ncTimer = null, current = null;
+  var lives = [null, null], designs = [null, null], boxLive = null, timers = { list: [], got: 0 };
+  // Designed slides (design.js) and live video
+  function slideHasLive(s) {
+    if (!s) return false;
+    if (s.type === 'live') return true;
+    var d = s.type === 'design' && s.design;
+    return !!d && ((d.bg && d.bg.kind === 'live') || (d.layers || []).some(function (l) { return l.kind === 'live' && !l.hidden; }));
+  }
+  // The bottom bar: off on designed slides unless the slide asks for it (a design fills the whole screen)
+  function applyBar() {
+    var shown = !!(data && data.display && data.display.ticker) && !(current && current.type === 'design' && !current.bar);
+    $('bar').className = shown ? '' : 'hidden';
+    document.documentElement.style.setProperty('--bar', shown ? '5.2rem' : '0px');
+  }
+
+  // ---- Live video (HLS from this tool: /signage/live/index.m3u8). Safari/iOS/many TVs play it natively; others use
+  // hls.js (loaded only when needed). It reconnects by itself, and is muted while an emergency alert fills the screen.
+  var LIVE = '/signage/live/index.m3u8', hlsWait = null;
+  function withHls(cb) {
+    if (window.Hls) return cb();
+    if (hlsWait) return hlsWait.push(cb);
+    hlsWait = [cb];
+    var sc = document.createElement('script'); sc.src = '/signage/vendor/hls.light.min.js';
+    sc.onload = function () { var l = hlsWait; hlsWait = null; l.forEach(function (f) { f(); }); };
+    sc.onerror = function () { var l = hlsWait; hlsWait = null; l.forEach(function (f) { f(); }); };
+    document.head.appendChild(sc);
+  }
+  function alertUp() { return $('alert').className.indexOf('hidden') < 0; }
+  // Low latency: the tool's fragmented MP4 stream (/signage/live/stream.mp4) into Media Source Extensions, kept at the live
+  // edge (under a second behind). Browsers without MSE use HLS (a few seconds behind).
+  var STREAM = '/signage/live/stream.mp4';
+  var MSrc = window.ManagedMediaSource || window.MediaSource;   // (ManagedMediaSource: iPhone/iPad)
+  function canLowLatency() {
+    try { return !!(MSrc && MSrc.isTypeSupported && MSrc.isTypeSupported('video/mp4; codecs="avc1.4d401f"') && window.fetch && window.ReadableStream && window.Uint8Array); }
+    catch (e) { return false; }
+  }
+  function Live(box, sound) {
+    box.innerHTML = '<video playsinline autoplay muted></video><div class="lmsg">Connecting to the live video…</div>';
+    var v = box.querySelector('video'), m = box.querySelector('.lmsg'), dead = false, hls = null, retry = null, lastT = -1, still = 0;
+    var native = !!v.canPlayType('application/vnd.apple.mpegurl');   // Safari, iOS, many TVs
+    var engine = canLowLatency() ? 'low latency' : 'HLS', fails = 0, played = false, ll = null, info = { engine: engine, behind: null };
+    var noSound = false;   // the browser wouldn't play sound by itself: stay muted (rather than pause/unmute over and over)
+    function say(t) { m.textContent = t; m.style.display = t ? '' : 'none'; }
+    function wantMuted() { return !sound || alertUp() || noSound; }
+    function play() {
+      v.muted = wantMuted();
+      var p = v.play(); if (p && p.catch) p.catch(function () { if (!v.muted) noSound = true; v.muted = true; var q = v.play(); if (q && q.catch) q.catch(function () {}); });   // sound needs the browser to allow it
+    }
+    // (the video starts muted so it may play by itself; then sound on, if wanted and the browser lets it)
+    v.addEventListener('playing', function () { say(''); played = true; fails = 0; if (v.muted !== wantMuted()) v.muted = wantMuted(); });
+    function cleanup() {
+      if (hls) { hls.destroy(); hls = null; }
+      if (ll) { ll.stop(); ll = null; }
+    }
+    function again() {
+      if (dead) return;
+      clearTimeout(retry); cleanup(); say('Connecting to the live video…');
+      if (engine === 'low latency' && !played && ++fails >= 4) engine = info.engine = 'HLS';   // never worked here: use HLS
+      retry = setTimeout(go, 2000);
+    }
+    // ---- low latency
+    function lowLatency() {
+      var stopped = false, ctl = window.AbortController ? new AbortController() : null, reader = null, url = null, lastData = Date.now();
+      var me = { stop: function () { stopped = true; try { if (ctl) ctl.abort(); if (reader) reader.cancel(); } catch (e) {} clearInterval(watch);
+        try { v.removeAttribute('src'); v.load(); } catch (e) {} if (url) URL.revokeObjectURL(url); } };
+      var watch = setInterval(function () { if (!stopped && Date.now() - lastData > 6000) again(); }, 2000);   // nothing for 6 s: reconnect
+      fetch(STREAM + '?t=' + Date.now(), ctl ? { cache: 'no-store', signal: ctl.signal } : { cache: 'no-store' }).then(function (r) {
+        if (stopped) return;
+        if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+        var codecs = r.headers.get('X-Live-Codecs') || 'avc1.4d401f', ms = new MSrc();
+        reader = r.body.getReader();
+        v.disableRemotePlayback = true;   // (ManagedMediaSource needs this)
+        url = URL.createObjectURL(ms); v.src = url;
+        ms.addEventListener('sourceopen', function () {
+          if (stopped) return;
+          var sb, q = [];
+          try { sb = ms.addSourceBuffer('video/mp4; codecs="' + codecs + '"'); } catch (e) { engine = info.engine = 'HLS'; return again(); }
+          function pump() {
+            if (stopped || sb.updating || !q.length) return;
+            var n = 0, i; for (i = 0; i < q.length; i++) n += q[i].length;
+            var all = new Uint8Array(n), o = 0; for (i = 0; i < q.length; i++) { all.set(q[i], o); o += q[i].length; } q = [];
+            try { sb.appendBuffer(all); } catch (e) { if (e.name === 'QuotaExceededError') { q.unshift(all); trim(true); } else again(); }
+          }
+          function trim(force) {   // keep ~10 s behind the playhead
+            if (sb.updating || !sb.buffered.length) return;
+            var start = sb.buffered.start(0);
+            if (force || v.currentTime - start > 20) try { sb.remove(start, Math.max(start + 0.1, v.currentTime - 10)); } catch (e) {}
+          }
+          function follow() {   // stay at the live edge
+            var b = v.buffered; if (!b.length) return;
+            var end = b.end(b.length - 1), behind = end - v.currentTime;
+            info.behind = Math.max(0, behind);
+            if (v.currentTime < b.start(0) || behind > 1.2) v.currentTime = Math.max(b.start(0), end - 0.25);
+            else v.playbackRate = behind > 0.6 ? 1.08 : 1;
+            if (v.paused && v.readyState >= 2) play();
+          }
+          sb.addEventListener('updateend', function () { follow(); trim(false); pump(); });
+          (function read() {
+            reader.read().then(function (x) {
+              if (stopped) return;
+              if (x.done) return again();
+              lastData = Date.now(); q.push(x.value); pump(); read();
+            }).catch(function () { if (!stopped) again(); });
+          })();
+        });
+      }).catch(function () { if (!stopped) again(); });
+      return me;
+    }
+    // ---- HLS (fallback)
+    function viaHls() {
+      if (window.Hls && window.Hls.isSupported()) {
+        hls = new window.Hls({ liveSyncDurationCount: 1, liveMaxLatencyDurationCount: 4, maxLiveSyncPlaybackRate: 1.1, manifestLoadingMaxRetry: 1, backBufferLength: 20 });
+        hls.on(window.Hls.Events.ERROR, function (e, d) { if (d && d.fatal) again(); });
+        hls.on(window.Hls.Events.MANIFEST_PARSED, play);
+        hls.loadSource(LIVE); hls.attachMedia(v);
+      } else if (native) { v.onerror = again; v.onloadedmetadata = play; v.src = LIVE + '?t=' + Date.now(); }
+      else say('This screen can’t play the live video');
+    }
+    function go() {
+      if (dead) return;
+      cleanup();
+      if (engine === 'low latency') ll = lowLatency(); else withHls(viaHls);
+    }
+    var stall = setInterval(function () {   // stuck for 15 s: reconnect
+      if (dead || v.paused && !v.currentTime) return;
+      if (v.currentTime === lastT) { if (++still >= 3) { still = 0; again(); } } else { still = 0; lastT = v.currentTime; }
+      if (engine === 'HLS' && hls && hls.latency != null) info.behind = hls.latency;
+    }, 5000);
+    go();
+    return { info: info, video: v, mute: function (on) { v.muted = on || !sound || noSound; if (v.paused && played) play(); },
+      destroy: function () { dead = true; clearTimeout(retry); clearInterval(stall); cleanup(); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} box.innerHTML = ''; } };
+  }
+  function muteLives() { var on = alertUp(); lives.forEach(function (l) { if (l) l.mute(on); }); if (boxLive) boxLive.mute(on); }
+  // The box in a corner: when the settings say, and not while a live video slide fills the screen
+  function applyBox() {
+    var b = (data && data.display && data.display.box) || {}, want = !!(data && data.live && data.live.box) && !slideHasLive(current), el = $('lbox');
+    if (want && !boxLive) { el.className = (b.size || 'medium') + ' ' + (b.corner || 'br'); boxLive = Live(el, !!b.sound); }
+    else if (!want && boxLive) { boxLive.destroy(); boxLive = null; el.className = 'hidden'; }
+    else if (want) el.className = (b.size || 'medium') + ' ' + (b.corner || 'br');
+  }
+
+  // ---- Countdowns: to the next service (Planning Center plan times) or to a ProPresenter timer (via the dashboard)
+  function fmt(secs) { secs = Math.max(0, Math.round(secs)); var h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), x = secs % 60; return h ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x); }
+  function remaining(src) {   // { secs, running } or null
+    if (!src || src === 'service') {
+      var n = Date.now() + skew, t = ((data && data.planTimes) || []).filter(function (p) { return p.type === 'service' && p.start > n; })[0];
+      return t ? { secs: (t.start - n) / 1000, running: true } : null;
+    }
+    var name = src.toLowerCase(), tm = timers.list.filter(function (x) { return x.name.toLowerCase() === name; })[0];
+    if (!tm) return null;
+    var run = tm.state === 'running' || tm.state === 'overrunning', s = tm.seconds;
+    if (run) s += (tm.type === 'elapsed' ? 1 : -1) * (Date.now() - timers.got) / 1000;
+    return { secs: tm.type === 'elapsed' ? -1 : s, running: run };
+  }
+  function needTimers() {
+    var k = data && data.display && data.display.countdown;
+    return (k && k.source === 'timer' && k.timer) || list.some(function (s) { return (s.type === 'countdown' && s.source) ||
+      (s.type === 'design' && s.design && (s.design.layers || []).some(function (l) { return l.kind === 'countdown' && l.source; })); });
+  }
+  function loadTimers() {
+    if (!data || !needTimers()) return;
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/timers');
+    x.onload = function () { try { var j = JSON.parse(x.responseText); timers = { list: j.timers || [], got: Date.now() }; } catch (e) {} };
+    x.send();
+  }
+  function countdowns() {
+    var els = document.querySelectorAll('[data-cd]'), i;
+    for (i = 0; i < els.length; i++) {
+      var r = remaining(els[i].getAttribute('data-cd')), done = !r || r.secs <= 0;
+      var txt = done ? (els[i].getAttribute('data-after') || (r ? 'Starting now' : '')) : fmt(r.secs);
+      if (els[i].textContent !== txt) { els[i].textContent = txt; els[i].className = 'cdt' + (done ? ' word' : ''); }
+    }
+    // in the corner: only while it's actually counting down (and within the minutes set, for the next service)
+    var k = (data && data.display && data.display.countdown) || {}, c = $('ccd'), show = false;
+    if (k.source && k.source !== 'off' && !(current && current.type === 'countdown')) {
+      var rr = remaining(k.source === 'timer' ? k.timer : 'service');
+      show = !!rr && rr.running && rr.secs > 0 && (k.source === 'timer' || rr.secs <= (k.within || 60) * 60);
+      if (show) { c.firstChild.textContent = k.label || ''; c.lastChild.textContent = fmt(rr.secs); }
+    }
+    c.className = show ? (k.corner || 'tr') : 'hidden';
+  }
+
+  function load() {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/now' + (PLAYLIST ? '?p=' + encodeURIComponent(PLAYLIST) : ''));
+    x.onload = function () {
+      try { data = JSON.parse(x.responseText); } catch (e) { return; }
+      skew = (data.now || Date.now()) - Date.now();
+      $('msg').style.display = 'none';
+      document.body.className = data.display && data.display.transition === 'cut' ? 'cut' : '';
+      applyBar();
+      // the slides scheduled for now; with none, the built-in "coming up" slide (never a blank screen)
+      list = (data.slides || []).length ? data.slides : [{ id: '_services', type: 'services' }];
+      // the slide on screen isn't scheduled any more (e.g. a service just started): move on now
+      if (idx < 0 || (current && !list.some(function (s) { return s.id === current.id; }))) { idx = -1; next(); }
+      applyBox(); bar(); loadTimers();
+      clearTimeout(ncTimer);
+      if (data.nextChange) ncTimer = setTimeout(load, Math.max(1000, data.nextChange - data.now + 1500));
+    };
+    x.onerror = function () { $('msg').textContent = 'Can’t reach the dashboard'; };
+    x.send();
+  }
+
+  function render(s) {
+    var d = data || {};
+    if (s.type === 'image') return '<img src="/signage/media/' + encodeURIComponent(s.media) + '" alt="">';
+    if (s.type === 'video') return '<video src="/signage/media/' + encodeURIComponent(s.media) + '" muted playsinline autoplay preload="auto"></video>';
+    if (s.type === 'live') return '<div class="livew" data-live></div>';
+    if (s.type === 'design') return '<div class="dzwrap" data-design></div>';
+    if (s.type === 'countdown') return '<div class="cd" style="background:' + esc(s.bg || '#0b0d10') + ';color:' + esc(s.color || '#ffffff') + '"><div class="cdl">' +
+      esc(s.heading || (s.source ? s.source : 'Service starts in')) + '</div><div class="cdt" data-cd="' + esc(s.source || 'service') + '" data-after="' + esc(s.after || '') + '"></div></div>';
+    if (s.type === 'web') return '<iframe src="' + esc(s.url) + '" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>';
+    if (s.type === 'text') return '<div class="text" style="background:' + esc(s.bg || '#14213d') + ';color:' + esc(s.color || '#ffffff') + '">' +
+      (s.heading ? '<h1>' + esc(s.heading) + '</h1>' : '') + (s.body ? '<p>' + esc(s.body) + '</p>' : '') + '</div>';
+    if (s.type === 'calendar') {
+      var evs = (d.events || []).slice(0, 9), html = '<div class="list"><h2>' + esc(s.heading || 'Coming up') + '</h2>', last = '';
+      if (!evs.length) html += '<div class="ev"><span class="t"></span><span class="n">Nothing on the calendar</span></div>';
+      evs.forEach(function (e) {
+        var dn = dayName(e.start);
+        if (dn !== last) { html += '<div class="day">' + esc(dn) + '</div>'; last = dn; }
+        html += '<div class="ev"><span class="t">' + (e.allDay ? 'All day' : hm(e.start)) + '</span><span class="n">' +
+          (e.color ? '<i class="dot" style="background:' + esc(e.color) + '"></i>' : '') + esc(e.title) +
+          (e.location ? '<small>' + esc(e.location) + '</small>' : '') + '</span></div>';
+      });
+      return html + '</div>';
+    }
+    // "services": the clock, and the next service and rehearsal times from Planning Center
+    var pts = (d.planTimes || []).slice(0, 4);
+    return '<div class="svc"><div class="clock" data-clock></div><div class="date" data-date></div>' +
+      (pts.length ? '<div class="next">' + pts.map(function (t) {
+        return '<div><span>' + esc(t.name || 'Service') + '</span><b>' + esc(dayName(t.start)) + ' · ' + hm(t.start) + '</b></div>'; }).join('') + '</div>' : '') + '</div>';
+  }
+
+  function next() {
+    clearTimeout(timer);
+    if (video) { try { video.pause(); } catch (e) {} video = null; }
+    if (!list.length) return;
+    idx = (idx + 1) % list.length;
+    var s = list[idx], back = 1 - front, el = $('L' + back);
+    var secs0 = (s.seconds || (data && data.display && data.display.defaultSeconds) || 10) * 1000;
+    if (current && current.id === s.id && s.type === 'live' && lives[front]) { current = s; timer = setTimeout(next, secs0); return; }   // the same live video again: keep it playing
+    if (current && current.id === s.id && s.type === 'design' && designs[front] && JSON.stringify(current.design) === JSON.stringify(s.design)) { current = s; timer = setTimeout(next, secs0); return; }   // the same design (alone): keep it, don't replay it
+    designs[back] = null;
+    if (lives[back]) { lives[back].destroy(); lives[back] = null; }
+    current = s;
+    el.className = 'layer' + (s.fit === 'contain' ? ' contain' : '');
+    el.innerHTML = render(s);
+    tick();
+    var secs = (s.seconds || (data && data.display && data.display.defaultSeconds) || 10) * 1000;
+    var show = function () {
+      el.className += ' on'; $('L' + front).className = $('L' + front).className.replace(' on', '');
+      var old = front; front = back;
+      if (lives[old]) setTimeout(function () { if (front !== old && lives[old]) { lives[old].destroy(); lives[old] = null; designs[old] = null; } }, 1200);   // after the fade
+      applyBar(); applyBox(); countdowns();
+    };
+    var dw = el.querySelector('[data-design]');
+    if (dw && window.SignageDesign) {
+      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, live: function (box, snd) { return Live(box, snd); } });
+      window.SignageDesign.fitInto(api, dw);
+      designs[back] = api; lives[back] = { mute: api.mute, destroy: api.destroy };
+      show(); timer = setTimeout(next, secs); return;
+    }
+    var lw = el.querySelector('[data-live]');
+    if (lw) { lives[back] = Live(lw, !!s.sound); show(); timer = setTimeout(next, secs); return; }
+    var img = el.querySelector('img'), v = el.querySelector('video');
+    if (img) {
+      img.onload = function () { show(); timer = setTimeout(next, secs); };
+      img.onerror = function () { timer = setTimeout(next, 500); };      // a missing picture: skip it
+    } else if (v) {
+      video = v;
+      // a video plays to its end (or for its own length, if one is set)
+      v.onended = function () { next(); };
+      v.onerror = function () { timer = setTimeout(next, 500); };
+      v.oncanplay = function () { v.oncanplay = null; show(); var p = v.play(); if (p && p.catch) p.catch(function () {}); };
+      if (s.seconds) timer = setTimeout(next, secs);
+      else timer = setTimeout(next, 30 * 60e3);                         // safety net
+    } else { show(); timer = setTimeout(next, secs); }
+  }
+
+  function tick() {
+    var n = new Date(), clocks = document.querySelectorAll('[data-clock]'), dates = document.querySelectorAll('[data-date]'), i;
+    for (i = 0; i < clocks.length; i++) clocks[i].textContent = (n.getHours() % 12 || 12) + ':' + pad(n.getMinutes());
+    for (i = 0; i < dates.length; i++) dates[i].textContent = n.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    $('barClock').textContent = (n.getHours() % 12 || 12) + ':' + pad(n.getMinutes()) + ' ' + (n.getHours() >= 12 ? 'PM' : 'AM');
+  }
+  // The bottom bar: next service / rehearsal times, then the next calendar event
+  function bar() {
+    if (!data) return;
+    var d = data.display || {}, parts = [], now = Date.now();
+    if (d.tickerPlanTimes !== false) (data.planTimes || []).slice(0, 3).forEach(function (t, i) {
+      parts.push((i === 0 ? '<span class="tag">' + (t.start <= now ? 'NOW' : 'NEXT') + '</span>' : '') + '<b>' + esc(t.name || 'Service') + '</b> ' + esc(dayName(t.start)) + ' ' + hm(t.start));
+    });
+    if (d.tickerEvents !== false) {
+      var e = (data.events || []).filter(function (x) { return x.start > now; })[0];
+      if (e) parts.push('<b>' + esc(e.title) + '</b> ' + esc(dayName(e.start)) + (e.allDay ? '' : ' ' + hm(e.start)));
+    }
+    var h = parts.join(' &nbsp;·&nbsp; ');
+    if ($('barNext').innerHTML !== h) $('barNext').innerHTML = h;
+  }
+
+  // ---- Emergency alerts (CAP), checked every 15 seconds
+  var alerts = [], aIdx = 0, bIdx = 0, aSig = '', srpCfg = null;
+  var SRP_NAMES = { hold: 'Hold', secure: 'Secure', lockdown: 'Lockdown', evacuate: 'Evacuate', shelter: 'Shelter' };
+  // NWS text comes hard-wrapped with blank lines between paragraphs: reflow it for a big screen
+  function flow(t) { return String(t || '').replace(/\n{2,}/g, '\u2029').replace(/\n/g, ' ').replace(/\u2029/g, '\n').replace(/ {2,}/g, ' ').trim(); }
+  function until(a) { return a.expires ? 'Until ' + (dayName(a.expires) === 'Today' ? '' : dayName(a.expires) + ' ') + hm(a.expires) : ''; }
+  function loadAlerts() {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/alerts');
+    x.onload = function () {
+      var j; try { j = JSON.parse(x.responseText); } catch (e) { return; }
+      var list = (j.alerts || []).filter(function (a) { return !a.expires || a.expires > Date.now(); });
+      var sig = list.map(function (a) { return a.id + a.takeover + (a.srp || ''); }).join('|') + (list.some(function (a) { return a.srp; }) ? JSON.stringify(j.srp) : '');
+      if (sig !== aSig) { aSig = sig; alerts = list; srpCfg = j.srp || null; aIdx = 0; bIdx = 0; showAlerts(); }
+    };
+    x.send();
+  }
+  function showAlerts() {
+    var big = alerts.filter(function (a) { return a.takeover; }), small = alerts.filter(function (a) { return !a.takeover; });
+    var A = $('alert'), B = $('abanner');
+    A.style.removeProperty('--srp');
+    var sa = big.length && big[aIdx % big.length], sf = sa && sa.srp && srpCfg && srpCfg[sa.srp];
+    if (sf) {   // SRP format
+      var nm = SRP_NAMES[sa.srp], more = [sa.headline, sa.instruction].filter(function (x) { return x && x.replace(/\W/g, '').toLowerCase() !== nm.toLowerCase(); }).join('\n');
+      A.className = 'srp'; A.style.setProperty('--srp', sf.color || '#c62828');
+      A.innerHTML = '<div class="srp-top">' + (sa.test ? '<span class="tag">TEST</span>' : '') + (big.length > 1 ? '<span>' + (aIdx % big.length + 1) + ' of ' + big.length + '</span>' : '') + '</div>' +
+        '<div class="srp-main">' + (sf.icon === 'none' ? '' : !sf.icon || sf.icon === 'official' ? '<img class="srp-icon official" src="/signage/srp/' + sa.srp + '.png" alt="">'
+          : '<img class="srp-icon" src="/signage/media/' + encodeURIComponent(sf.icon) + '" alt="">') +
+        '<div><h1' + (nm.length > 7 ? ' class="lng"' : '') + '>' + esc(nm) + '</h1>' + (sf.text ? '<p class="srp-dir">' + esc(sf.text) + '</p>' : '') +
+        (sf.local ? '<p class="srp-local">' + esc(sf.local) + '</p>' : '') + '</div></div>' +
+        (more ? '<div class="srp-more">' + esc(flow(more).slice(0, 400)) + '</div>' : '') +
+        '<div class="srp-foot">' + [sa.area, sa.sender, sa.sent ? 'issued ' + dayName(sa.sent) + ' ' + hm(sa.sent) : ''].filter(Boolean).map(esc).join(' · ') + '</div>';
+      // more to say than fits: everything a little smaller, never overlapping
+      var main = A.querySelector('.srp-main'), k = 1;
+      A.style.setProperty('--srpk', 1);
+      while (main.scrollHeight > main.clientHeight + 2 && k > 0.55) { k -= 0.05; A.style.setProperty('--srpk', k); }
+    } else if (big.length) {
+      var a = big[aIdx % big.length], text = (a.instruction || '') + (a.description || '');
+      A.className = 'sev-' + a.severity + (text.length > 700 || (a.headline || '').length > 140 ? ' long' : '');
+      A.innerHTML = '<div class="ah"><span class="tag">' + (a.test ? 'TEST' : '⚠ ALERT') + '</span><h1 class="' + (a.event.length > 32 ? 'lng' : a.event.length > 20 ? 'mid' : '') + '">' + esc(a.event) + '</h1>' +
+        (big.length > 1 ? '<span class="cnt">' + (aIdx % big.length + 1) + ' of ' + big.length + '</span>' : '') + '</div>' +
+        '<div class="ab">' + (a.instruction ? '<p class="ins">' + esc(flow(a.instruction)) + '</p>' : '') + (a.headline ? '<h2>' + esc(a.headline) + '</h2>' : '') +
+        '<div class="meta">' + (a.area ? '<span><b>Area:</b> ' + esc(a.area.length > 220 ? a.area.slice(0, 220) + '…' : a.area) + '</span>' : '') +
+        (a.expires ? '<span><b>' + esc(until(a)) + '</b></span>' : '') + '</div>' +
+        (a.description ? '<p class="desc">' + esc(flow(a.description)) + '</p>' : '') + '</div>' +
+        '<div class="af">' + esc(a.sender || '') + (a.sent ? ' · issued ' + esc(dayName(a.sent)) + ' ' + hm(a.sent) : '') + '</div>';
+    } else { A.className = 'hidden'; A.innerHTML = ''; }
+    // the others along the top (also shown under a takeover, once it rotates away it's still there)
+    if (small.length) {
+      var b = small[bIdx % small.length];
+      B.className = 'sev-' + b.severity;
+      var line = '<b>' + esc(b.event.toUpperCase()) + '</b>' + (b.headline ? ' — ' + esc(b.headline) : '') + (b.expires ? ' · ' + esc(until(b)) : '') + (b.area ? ' · ' + esc(b.area) : '');
+      B.innerHTML = '<span class="ico">' + (b.test ? 'TEST' : '⚠') + '</span><div class="run"><span>' + line + '</span></div>' +
+        (small.length > 1 ? '<span class="cnt">' + (bIdx % small.length + 1) + '/' + small.length + '</span>' : '');
+      var run = B.querySelector('.run'), sp = run.firstChild;
+      if (sp.offsetWidth > run.clientWidth) {   // too long to fit: crawl (two copies, so it loops seamlessly)
+        sp.innerHTML = line + '<span style="padding-left:4rem">' + line + '</span>'; sp.className = 'move';
+        sp.style.setProperty('--dur', Math.max(12, sp.offsetWidth / 2 / (window.innerWidth / 14)) + 's');
+      }
+      document.documentElement.style.setProperty('--top', '5.6rem');
+    } else { B.className = 'hidden'; B.innerHTML = ''; document.documentElement.style.setProperty('--top', '0px'); }
+    muteLives();
+  }
+  // several at once: take turns
+  setInterval(function () {
+    var big = 0, small = 0; alerts.forEach(function (a) { if (a.takeover) big++; else small++; });
+    if (big > 1 || small > 1) { aIdx++; bIdx++; showAlerts(); }
+    if (alerts.some(function (a) { return a.expires && a.expires <= Date.now(); })) { aSig = ''; loadAlerts(); }
+  }, 15e3);
+
+  // ?live=1: only the live video, filling the page (the content area's preview: the same player as the screens)
+  if (/[?&]live=1/.test(location.search)) {
+    $('msg').style.display = 'none'; $('bar').className = 'hidden'; document.documentElement.style.setProperty('--bar', '0px');
+    var pv = Live($('L0'), /[?&]sound=1/.test(location.search));
+    $('L0').className = 'layer on contain';
+    window.__live = function () { var v = pv.video; return { engine: pv.info.engine, behind: pv.info.behind, playing: !v.paused && v.currentTime > 0, t: v.currentTime, w: v.videoWidth, h: v.videoHeight }; };
+    return;
+  }
+  load();
+  loadAlerts();
+  setInterval(loadAlerts, 15e3);
+  setInterval(load, 60e3);
+  setInterval(function () { tick(); bar(); countdowns(); if (designs[front]) designs[front].tick(); }, 1000);
+  setInterval(loadTimers, 5000);
+})();
+</script>
+</body>
+</html>

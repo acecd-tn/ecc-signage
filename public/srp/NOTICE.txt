@@ -1,0 +1,22 @@
+Standard Response Protocol (SRP) action icons: hold.png, secure.png, lockdown.png, evacuate.png, shelter.png
+
+Source:   The "I Love U Guys" Foundation, https://iloveuguys.org/Logos-and-Icons.html (downloaded unmodified, 1400x1400 PNG)
+Owner:    "I Love U Guys" Foundation, The Standard Response Protocol and the SRP materials are trademarks of
+          The "I Love U Guys" Foundation and may be registered in certain jurisdictions. (c) The "I Love U Guys" Foundation.
+
+Terms of Use (from https://iloveuguys.org/Legal-Stuff.html#Terms-and-Conditions, as published):
+  Schools, districts, departments, agencies and organizations may use these materials, at no cost, under the
+  following conditions:
+    - Materials are not re-sold.
+    - Core actions and directives are not modified.
+        Hold     - "In Your Room or Area. Clear the Halls"
+        Secure   - "Get Inside. Lock Outside Doors"
+        Lockdown - "Locks, Lights, Out of Sight"
+        Evacuate - To the Announced Location
+        Shelter  - Stating Hazard and Safety Strategy
+  Allowable modifications to the materials: localization of evacuation events, localization of shelter events.
+  Organizations may document their use with an MOU, Notice of Use or Notice of Intent: https://bold.iloveuguys.org/
+
+How this tool keeps to them: the icons are shown as they are (only framed in a circle on screen), the actions and
+directives are fixed, and Evacuate/Shelter can add a local details line below the directive. This tool is not
+sold. Included for organizations that have adopted the SRP; check the current terms at the address above.

@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signage content</title>
+<link rel="stylesheet" href="/signage/vendor/fonts/fonts.css">
+<script src="/signage/vendor/qrcode.js"></script>
+<script src="/signage/design.js"></script>
+<script src="/signage/designer.js"></script>
+<style>
+  :root { --bg: #0d1014; --panel: #151a21; --panel-2: #1c222b; --line: #2a313c; --text: #eef0f3; --muted: #95a0ae; --dim: #66707d;
+          --accent: #4ea1ff; --accent-ink: #00142b; --ok: #34d17a; --warn: #ffb020; --bad: #ff5d5f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .top { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 1.2rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  .top h1 { font-size: 1.15rem; margin: 0 auto 0 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 1rem 1.2rem 6rem; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+  .card h2 { margin: 0 0 0.3rem; font-size: 1.1rem; }
+  .help { color: var(--muted); font-size: 0.9em; margin: 0 0 0.8rem; }
+  button, .btn, input, select, textarea { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.7rem; }
+  button, .btn { cursor: pointer; text-decoration: none; display: inline-block; }
+  button:hover, .btn:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  button.icon { padding: 0.25rem 0.55rem; background: transparent; border-color: transparent; color: var(--muted); }
+  button.icon:hover { color: var(--text); }
+  input, select, textarea { background: var(--bg); width: 100%; min-width: 0; }
+  textarea { min-height: 5rem; resize: vertical; }
+  .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .muted { color: var(--muted); }
+  .slides { display: flex; flex-direction: column; gap: 0.5rem; }
+  .slide { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .slide.off { opacity: 0.55; }
+  .slide-head { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 0.7rem; flex-wrap: wrap; }
+  .thumb { width: 96px; height: 54px; flex: none; border-radius: 6px; background: var(--panel-2) center/cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 0.8em; color: var(--muted); overflow: hidden; }
+  .thumb video { width: 100%; height: 100%; object-fit: cover; }
+  .slide-name { flex: 1; min-width: 0; }
+  .slide-name b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slide-name small { color: var(--muted); }
+  .slide-body { border-top: 1px solid var(--line); padding: 0.8rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.7rem 1rem; }
+  .f { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .f.wide { grid-column: 1 / -1; }
+  .f > span { color: var(--muted); font-size: 0.8em; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .chip { border-radius: 999px; padding: 0.25rem 0.7rem; font-size: 0.9em; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  .add { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
+  .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.6rem; }
+  .m { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+  .m .thumb { width: 100%; height: 90px; border-radius: 0; }
+  .m div.cap { padding: 0.35rem 0.5rem; font-size: 0.85em; display: flex; gap: 0.3rem; align-items: center; }
+  .m div.cap span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 1rem; text-align: center; color: var(--muted); margin-bottom: 0.8rem; }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.7rem 1rem; }
+  .cal { display: grid; grid-template-columns: 1fr 2.5fr 7rem auto auto; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 0.7rem 1.2rem; background: var(--panel); border-top: 1px solid var(--line); display: flex; gap: 0.6rem; align-items: center; justify-content: flex-end; }
+  .savebar.hidden, .hidden { display: none !important; }
+  .gate { max-width: 360px; margin: 15vh auto; }
+  .bar { height: 4px; background: var(--accent); width: 0; transition: width 0.2s; border-radius: 2px; }
+  .asrc { display: grid; grid-template-columns: 1fr 2.2fr 1.4fr auto auto; gap: 0.5rem; align-items: center; margin-bottom: 0.6rem; }
+  .pls { display: flex; flex-direction: column; gap: 0.45rem; }
+  .pl { display: grid; grid-template-columns: 12rem 1fr auto auto auto; gap: 0.5rem; align-items: center; }
+  .pl code { overflow-wrap: anywhere; font-size: 0.85em; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(127, 127, 127, 0.15); }
+  @media (max-width: 700px) { .pl { grid-template-columns: 1fr auto; } .pl code { grid-column: 1 / -1; } }
+  #alertsCard.srp-off .srp-only { display: none; }   /* SRP format off: its settings out of the way */
+  .srp-acts { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
+  .srp-act { display: grid; grid-template-columns: 10rem 3.2rem 1fr 12rem auto; gap: 0.5rem; align-items: center; }
+  .srp-name { display: flex; align-items: center; gap: 0.45rem; } .srp-ic { width: 2.2rem; height: 2.2rem; border-radius: 50%; flex: none; }
+  .srp-dirs { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; } .srp-dirtext { font-weight: 600; }
+  .srp-act b { padding: 0.35rem 0.6rem; border-radius: 6px; color: #fff; text-align: center; text-transform: uppercase; font-size: 0.85em; letter-spacing: 0.04em; }
+  .srp-act input[type=color] { padding: 0.1rem; height: 2.2rem; }
+  @media (max-width: 700px) { .srp-act { grid-template-columns: 1fr 3.2rem; } .srp-act input:not([type=color]), .srp-act select, .srp-act button { grid-column: 1 / -1; } }
+  .asrc .hook { grid-column: 1 / -1; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+  .asrc .hook code { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(127,127,127,0.15); font-size: 0.85em; }
+  .asrc .more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.5rem; align-items: center; }
+  .asrc .k { grid-column: 1 / -1; font-size: 0.8em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .alist div { padding: 0.3rem 0; border-bottom: 1px solid var(--line); color: var(--text); }
+  .sv { display: inline-block; font-size: 0.75em; font-weight: 800; border-radius: 4px; padding: 0.05rem 0.4rem; margin-right: 0.4rem; color: #fff; }
+  .sv-Extreme { background: #d1242f; } .sv-Severe { background: #e8650a; } .sv-Moderate { background: #f2c200; color: #1a1400; } .sv-Minor, .sv-Unknown { background: #2f81f7; }
+  @media (max-width: 700px) { .cal, .asrc { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="top"><h1>Signage content</h1>
+  <a class="btn" href="/signage" target="_blank" rel="noopener">Open the player ↗</a>
+  <a class="btn hidden" id="dashLink" href="#" target="_blank" rel="noopener">Dashboard settings ↗</a>
+  <button id="signOut" class="hidden">Sign out</button></header>
+<div id="gate" class="card gate hidden"><h2 id="gateTitle">Sign in</h2><p class="help" id="gateHelp">Use the signage tool’s password.</p>
+  <form id="gateForm" class="row"><input id="gatePw" type="password" placeholder="Password" autocomplete="current-password"><button class="primary" id="gateBtn">Sign in</button></form>
+  <p id="gateErr" class="bad"></p></div>
+<main id="app" class="hidden">
+  <div class="card"><h2>Slides</h2>
+    <p class="help">Shown in this order, each for its time (a video plays to its end). Give a slide days, times or dates to show it only then. Production dashboard pages show these when nothing is scheduled for a while (the dashboard’s Settings → Pages → Off-hours signage); <a href="/signage" target="_blank" rel="noopener">/signage</a> shows them on any screen.</p>
+    <div id="slides" class="slides"></div>
+    <div class="add"><span class="muted">Add:</span>
+      <button data-add="design" class="primary">+ Designed slide…</button>
+      <button data-add="image">Picture</button><button data-add="video">Video</button><button data-add="web">Web page / Google Slides</button>
+      <button data-add="text">Announcement</button><button data-add="calendar">Calendar events</button><button data-add="services">Clock & next services</button>
+      <button data-add="live">Live video</button><button data-add="countdown">Countdown</button></div>
+  </div>
+  <div class="card"><h2>Screens and playlists</h2>
+    <p class="help">Different screens can show different slides: make a playlist for each kind of screen (the lobby, the green room, the kids’ wing…), open its link on those TVs, and choose in each slide which playlists show it (<i>Show on</i>). Slides for “All screens” show everywhere. A screen opened without a playlist (<code>/signage</code>) shows every slide.</p>
+    <div id="pls" class="pls"></div>
+    <div class="row" style="margin-top:0.5rem"><input id="plName" placeholder="New playlist, e.g. Lobby" style="max-width:18rem"><button id="plAdd">+ Add playlist</button></div>
+  </div>
+  <div class="card"><h2>Pictures and videos</h2>
+    <p class="help">PNG, JPEG, GIF, WebP pictures and MP4, MOV, WebM videos (1920×1080 looks best). Drop files here or choose them.</p>
+    <div id="drop" class="drop">Drop pictures and videos here, or <label class="btn">choose files<input id="files" type="file" multiple accept="image/*,video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" class="hidden"></label>
+      <div id="upMsg" class="muted" style="margin-top:0.5rem"></div><div class="bar" id="upBar"></div></div>
+    <div id="media" class="media"></div>
+  </div>
+  <div class="card"><h2>Calendars</h2>
+    <p class="help">iCal addresses: in Google Calendar, a calendar’s Settings → “Secret address in iCal format”; in Planning Center Calendar, the calendar feed’s iCal link; Outlook: Publish calendar → ICS. Read every 15 minutes. The addresses stay on this computer; screens only get the events.</p>
+    <div id="cals"></div>
+    <button id="addCal">+ Add calendar</button>
+  </div>
+  <div class="card" id="alertsCard"><h2>Emergency alerts (CAP)</h2>
+    <p class="help">Weather warnings and other emergency alerts in the Common Alerting Protocol. Serious ones fill the screen; the rest run along the top. Screens check every 15 seconds; this computer reads the sources at the time below. Alerts show on /signage and on pages while they’re showing signage.</p>
+    <div class="grid2">
+      <label class="f"><span>Alerts</span><select data-a="enabled"><option value="false">Off</option><option value="true">On</option></select></label>
+      <label class="f"><span>Show alerts that are at least</span><select data-a="minSeverity"><option value="Extreme">Extreme</option><option value="Severe">Severe</option><option value="Moderate">Moderate (watches and up)</option><option value="Minor">Minor (advisories and up)</option><option value="Unknown">Everything</option></select></label>
+      <label class="f"><span>Fill the whole screen for</span><select data-a="takeover"><option value="now">Severe or extreme, happening now (warnings)</option><option value="severe">Anything severe or extreme</option><option value="extreme">Extreme only</option><option value="off">Never (the top strip only)</option></select></label>
+      <label class="f"><span>Check the sources every (seconds)</span><input type="number" min="30" max="900" data-a="pollSeconds"></label>
+      <label class="f wide"><span>Always fill the screen for these (comma-separated event names)</span><input data-a="always" placeholder="Tornado Warning, Civil Emergency Message, Shelter in Place Warning"></label>
+      <label class="f wide"><span>Never show these</span><input data-a="ignore" placeholder="Special Weather Statement, Air Quality Alert"></label>
+    </div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Sources</h3>
+    <div id="asrc"></div>
+    <div class="row"><button id="addNws">+ National Weather Service</button><button id="addCap">+ Other CAP feed</button><button id="addHook">+ Webhook (alerting system pushes to us)</button></div>
+    <label class="f wide hidden" id="pubRow" style="margin-top:0.6rem"><span>This signage tool’s public address for webhooks (optional, e.g. your Cloudflare Tunnel or Tailscale Funnel address), so each webhook address above is the one to paste</span><input data-a="publicBase" placeholder="https://church-mac.tail1234.ts.net"></label>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">School safety format (SRP)</h3>
+    <p class="help">For schools and organizations that have adopted the Standard Response Protocol of the <a href="https://iloveuguys.org" target="_blank" rel="noopener">“I Love U Guys” Foundation</a>: an alert from a source with <i>SRP format</i> checked whose event, headline, instructions or description names <b>Hold, Secure</b> (or Lockout), <b>Lockdown, Evacuate</b> or <b>Shelter</b> fills the screen in that action’s format: its color, its icon, the action and its directive, then the alert’s own words. The icons, actions and directives are the Foundation’s and are shown as published (its terms of use: no changes to the actions and directives; Evacuate and Shelter may add local details).</p>
+    <div class="grid2"><label class="f"><span>SRP format</span><select id="srpOn"><option value="false">Off</option><option value="true">On</option></select></label></div>
+    <div id="srpActs" class="srp-acts srp-only"></div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Right now</h3>
+    <div id="aNow" class="muted">…</div>
+    <div class="row" style="margin-top:0.6rem"><button id="testBanner">Test: strip along the top</button><button id="testFull">Test: whole screen</button><button id="testClear">End the test</button><span id="testMsg" class="muted"></span></div>
+  </div>
+  <div class="card" id="liveCard"><h2>Live video and countdowns</h2>
+    <p class="help">Show the service (or any video feed) on the screens: as a <b>Live video</b> slide (the whole screen) and/or in a box in a corner over the slides. The feed comes into this computer through a USB capture box (SDI or HDMI), or from an encoder’s stream on the network. It only runs while a screen shows it. Screens are under a second behind (a few seconds on browsers that can’t do low latency, e.g. older iPhones).</p>
+    <div class="grid2">
+      <label class="f"><span>Video source</span><select data-l="source"><option value="off">Off</option><option value="device">Capture device on this computer</option><option value="url">Stream from an encoder (address)</option></select></label>
+      <label class="f lv-dev"><span>Video device</span><select data-l="video" id="lvVideo"></select></label>
+      <label class="f lv-dev"><span>Audio device</span><select data-l="audio" id="lvAudio"></select></label>
+      <label class="f wide lv-url"><span>Stream address (rtsp://, srt://, rtmp://, udp:// or an https://….m3u8)</span><input data-l="url" placeholder="rtsp://192.168.1.50:554/stream1"></label>
+      <label class="f"><span>Quality</span><select data-l="quality"><option value="480">480p (lightest)</option><option value="720">720p</option><option value="1080">1080p (sharpest)</option></select></label>
+    </div>
+    <div class="row lv-on"><button id="lvFind" class="lv-dev">Find devices</button><button id="lvPreview">Preview</button><button id="lvCheck" class="hidden">Check the picture</button><span id="lvMsg" class="muted"></span></div>
+    <div id="lvBox" class="hidden" style="margin-top:0.6rem;max-width:32rem;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;position:relative"></div>
+    <details id="lvLog" class="hidden" style="margin-top:0.6rem"><summary class="muted">What the live video did (latest last)</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.8rem;margin:0.4rem 0 0;max-height:16rem;overflow:auto"></pre></details>
+    <div id="lvFrame" class="hidden" style="margin-top:0.6rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-start"><img alt="A frame from the stream" style="max-width:20rem;width:100%;border-radius:8px;background:#000"><p class="muted" style="flex:1;min-width:14rem"></p></div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Live video box in a corner</h3>
+    <div class="grid2">
+      <label class="f"><span>Show the box</span><select data-b="when"><option value="off">Never</option><option value="always">Always</option><option value="service">Only while a service is on</option><option value="noservice">Only when no service is on</option></select></label>
+      <label class="f"><span>Corner</span><select data-b="corner"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
+      <label class="f"><span>Size</span><select data-b="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+      <label class="f"><span>Sound</span><select data-b="sound"><option value="false">Off</option><option value="true">On</option></select></label>
+    </div>
+    <h3 style="margin:1rem 0 0.4rem;font-size:1rem">Countdown in a corner</h3>
+    <p class="help">Shown over the slides only while it’s counting down. For a full-screen countdown, add a <b>Countdown</b> slide.</p>
+    <div class="grid2">
+      <label class="f"><span>Count down to</span><select data-c="source"><option value="off">Off</option><option value="service">The next service (Planning Center)</option><option value="timer">A ProPresenter timer</option></select></label>
+      <label class="f cd-timer"><span>ProPresenter timer</span><input data-c="timer" list="timerNames" placeholder="e.g. Service Countdown"></label>
+      <label class="f cd-svc"><span>Show it from (minutes before)</span><input type="number" min="1" max="1440" data-c="within"></label>
+      <label class="f"><span>Label</span><input data-c="label" placeholder="Service starts in"></label>
+      <label class="f"><span>Corner</span><select data-c="corner"><option value="tr">Top right</option><option value="tl">Top left</option><option value="br">Bottom right</option><option value="bl">Bottom left</option></select></label>
+    </div>
+    <p class="muted" id="ppMsg" style="margin-top:0.4rem"></p>
+    <datalist id="timerNames"></datalist>
+  </div>
+  <div class="card"><h2>Display</h2>
+    <div class="grid2">
+      <label class="f"><span>Each slide shows for (seconds)</span><input type="number" min="3" max="600" data-d="defaultSeconds"></label>
+      <label class="f"><span>Between slides</span><select data-d="transition"><option value="fade">Fade</option><option value="cut">Cut</option></select></label>
+      <label class="f"><span>Calendar events, the next (days)</span><input type="number" min="1" max="60" data-d="eventDays"></label>
+      <label class="f"><span>Bar along the bottom</span><select data-d="ticker"><option value="true">On: clock and what’s next</option><option value="false">Off</option></select></label>
+      <label class="f"><span>In the bar: next service / rehearsal times</span><select data-d="tickerPlanTimes"><option value="true">Show</option><option value="false">Hide</option></select></label>
+      <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
+      <label class="f"><span>A service without an end time lasts (minutes)</span><input type="number" min="15" max="360" data-d="serviceMinutes"></label>
+    </div>
+  </div>
+  <div class="card"><h2>This signage tool</h2>
+    <p class="help">The production dashboard shows this tool’s player on its pages during off-hours (set there: Settings → Pages → Off-hours signage, with this tool’s address <code id="selfUrl"></code>). For the next service and rehearsal times in the bottom bar, this tool reads them from the dashboard.</p>
+    <div class="grid2">
+      <label class="f wide"><span>Production dashboard address (optional)</span><input id="dashUrl" placeholder="http://192.168.1.10:8080"></label>
+      <label class="f wide"><span>ffmpeg program, for live video (empty = the one on the PATH)</span><input id="ffPath" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>
+    </div>
+    <div class="row"><button id="dashTest">Test</button><button id="dashSave" class="primary">Save address</button><span id="dashMsg" class="muted"></span></div>
+  </div>
+</main>
+<div id="savebar" class="savebar hidden"><span class="muted" id="saveMsg">Unsaved changes</span><button id="discard">Discard</button><button id="save" class="primary">Save</button></div>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const H = { 'Content-Type': 'application/json', 'X-Dashboard-Admin': '1' };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', services: 'Clock & next services', live: 'Live video', countdown: 'Countdown', design: 'Designed slide' };
+  const WHEN = { '': 'Any time', service: 'Only while a service is on', noservice: 'Only when no service is on' };
+  const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  let content = null, saved = '', media = [], open = {}, calErr = {};
+
+  async function api(path, opts) {
+    const r = await fetch('/api/signage/admin/' + path, opts);
+    if (r.status === 401) { showGate(); throw new Error('Please sign in'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    return j;
+  }
+  // Sign-in: the tool's own password; the first visit creates it
+  let setupMode = false;
+  async function showGate() {
+    let st = {}; try { st = await (await fetch('/api/signage/session/status')).json(); } catch { /* offline */ }
+    setupMode = !st.hasPassword && st.canSetup;
+    $('gateTitle').textContent = setupMode ? 'Create a password' : 'Sign in';
+    $('gateHelp').textContent = setupMode ? 'This is the first visit: choose the password for the signage content area (at least 6 characters). It’s separate from the dashboard’s.' : (st.passwordHelp || 'Use the signage tool’s password.');
+    $('gateBtn').textContent = setupMode ? 'Create password' : 'Sign in';
+    $('gatePw').autocomplete = setupMode ? 'new-password' : 'current-password';
+    $('gate').classList.remove('hidden'); $('app').classList.add('hidden'); $('signOut').classList.add('hidden'); $('gatePw').focus();
+  }
+  $('gateForm').onsubmit = async e => {
+    e.preventDefault();
+    const r = await fetch('/api/signage/session/' + (setupMode ? 'setup' : 'login'), { method: 'POST', headers: H, body: JSON.stringify({ password: $('gatePw').value }) });
+    if (!r.ok) { $('gateErr').textContent = (await r.json().catch(() => ({}))).error || 'Couldn’t sign in'; return; }
+    $('gatePw').value = ''; $('gateErr').textContent = '';
+    $('gate').classList.add('hidden'); load();
+  };
+  $('signOut').onclick = async () => { await fetch('/api/signage/session/logout', { method: 'POST', headers: H, body: '{}' }).catch(() => {}); location.reload(); };
+
+  // ---- this tool: the dashboard address (for the next service times)
+  $('selfUrl').textContent = location.origin;
+  function drawTool(t) {
+    $('dashUrl').value = t.dashboardUrl || ''; $('ffPath').value = t.ffmpegPath || '';
+    const d = t.dashboard || {};
+    $('dashMsg').innerHTML = !t.dashboardUrl ? 'Not set: the bottom bar shows no service times.' : d.ok ? '<span class="ok">✓ Reading the service times</span>' : d.ok === false ? `<span class="bad">✗ ${esc(d.error)}</span>` : '';
+    if (t.dashboardUrl) { $('dashLink').href = t.dashboardUrl + '/settings'; $('dashLink').classList.remove('hidden'); } else $('dashLink').classList.add('hidden');
+  }
+  async function tool(path, opts) {
+    const r = await fetch('/api/tool/' + path, opts), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    return j;
+  }
+  $('dashTest').onclick = async () => { $('dashMsg').textContent = 'Checking…'; try { const j = await tool('test-dashboard', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value }) }); $('dashMsg').innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
+  $('dashSave').onclick = async () => { try { drawTool(await tool('settings', { method: 'POST', headers: H, body: JSON.stringify({ dashboardUrl: $('dashUrl').value, ffmpegPath: $('ffPath').value }) })); } catch (er) { $('dashMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; } };
+
+  async function load() {
+    const j = await api('content');
+    $('signOut').classList.remove('hidden');
+    tool('settings').then(drawTool).catch(() => {});
+    loadTimerNames();
+    content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
+    $('app').classList.remove('hidden'); draw(); refreshAlerts();
+  }
+  function dirty() { $('savebar').classList.toggle('hidden', JSON.stringify(content) === saved); }
+  $('discard').onclick = () => { content = JSON.parse(saved); draw(); };
+  $('save').onclick = async () => {
+    $('save').disabled = true;
+    try { const j = await api('content', { method: 'POST', headers: H, body: JSON.stringify(content) }); content = j.content; saved = JSON.stringify(content); $('saveMsg').textContent = 'Saved'; draw(); setTimeout(refreshAlerts, 3000); }
+    catch (e) { $('saveMsg').textContent = '✗ ' + e.message; }
+    finally { $('save').disabled = false; }
+  };
+  window.addEventListener('beforeunload', e => { if (content && JSON.stringify(content) !== saved) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---- slides
+  function schedText(s) {
+    const parts = [];
+    if (s.days && s.days.length) parts.push(s.days.map(d => DAYS[d]).join(' '));
+    if (s.from || s.to) parts.push((s.from || '…') + '–' + (s.to || '…'));
+    if (s.startDate || s.endDate) parts.push((s.startDate || '…') + ' to ' + (s.endDate || '…'));
+    if (s.when) parts.push(s.when === 'service' ? 'during services' : 'outside services');
+    if ((s.playlists || []).length) parts.push('on ' + s.playlists.map(id => (plOf(id) || {}).name || id).join(', '));
+    return parts.length ? parts.join(' · ') : 'Always';
+  }
+  function thumb(s) {
+    if ((s.type === 'image' || s.type === 'video') && s.media) {
+      const u = '/signage/media/' + encodeURIComponent(s.media);
+      return s.type === 'image' ? `<div class="thumb" style="background-image:url('${u}')"></div>` : `<div class="thumb"><video src="${u}#t=1" muted preload="metadata"></video></div>`;
+    }
+    if (s.type === 'text') return `<div class="thumb" style="background:${esc(s.bg || '#14213d')};color:${esc(s.color || '#fff')}">Aa</div>`;
+    if (s.type === 'live') return `<div class="thumb" style="background:#000;color:#ff5a5a">● LIVE</div>`;
+    if (s.type === 'design') return `<div class="thumb dz-thumb" data-dzthumb="${esc(s.id)}"></div>`;
+    if (s.type === 'countdown') return `<div class="thumb" style="background:${esc(s.bg || '#0b0d10')};color:${esc(s.color || '#fff')}">0:00</div>`;
+    return `<div class="thumb">${esc(TYPE[s.type])}</div>`;
+  }
+  function field(label, html, wide) { return `<label class="f${wide ? ' wide' : ''}"><span>${label}</span>${html}</label>`; }
+  function slideBody(s, i) {
+    const v = k => esc(s[k] == null ? '' : s[k]), mediaOpts = t => ['<option value="">— choose —</option>', ...media.filter(m => m.type === t).map(m => `<option ${m.name === s.media ? 'selected' : ''}>${esc(m.name)}</option>`)].join('');
+    let h = field('Name (just for this list)', `<input data-k="title" value="${v('title')}" placeholder="${esc(TYPE[s.type])}">`);
+    if (s.type === 'image' || s.type === 'video') {
+      h += field(s.type === 'image' ? 'Picture' : 'Video', `<select data-k="media">${mediaOpts(s.type)}</select>`);
+      h += field('Fit', `<select data-k="fit"><option value="cover" ${s.fit !== 'contain' ? 'selected' : ''}>Fill the screen (crop)</option><option value="contain" ${s.fit === 'contain' ? 'selected' : ''}>Show it all (bars)</option></select>`);
+    }
+    if (s.type === 'web') h += field('Address', `<input data-k="url" value="${v('url')}" placeholder="https://docs.google.com/presentation/d/…/embed?start=true&loop=true">`, true) +
+      `<div class="f wide muted">Google Slides: File → Share → Publish to web → Embed, and paste the address from the embed code (the part in src="…"). Any web page that allows being shown inside another page works (some sites don’t).</div>`;
+    if (s.type === 'text') h += field('Heading', `<input data-k="heading" value="${v('heading')}">`, true) + field('Text', `<textarea data-k="body">${v('body')}</textarea>`, true) +
+      field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#14213d'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`);
+    if (s.type === 'calendar') h += field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Coming up">`);
+    if (s.type === 'design') h += `<div class="f wide"><div class="dz-thumb" data-dzbig="${esc(s.id)}" style="aspect-ratio:16/9;width:100%;max-width:30rem;border-radius:8px"></div></div>` +
+      `<div class="f wide"><div class="row"><button type="button" class="primary" data-design>Open the designer</button><span class="muted">Layers, pictures, text, countdowns, live video…</span></div></div>` +
+      field('Bottom bar (clock and what’s next)', `<select data-k="bar"><option value="false" ${s.bar ? '' : 'selected'}>Hidden on this slide</option><option value="true" ${s.bar ? 'selected' : ''}>Shown over it</option></select>`);
+    if (s.type === 'live') h += field('Fit', `<select data-k="fit"><option value="contain" ${s.fit === 'contain' ? 'selected' : ''}>Show it all (bars)</option><option value="cover" ${s.fit !== 'contain' ? 'selected' : ''}>Fill the screen (crop)</option></select>`) +
+      field('Sound', `<select data-k="sound"><option value="false" ${s.sound ? '' : 'selected'}>Off</option><option value="true" ${s.sound ? 'selected' : ''}>On</option></select>`) +
+      `<div class="f wide muted">The video comes from the source under <b>Live video and countdowns</b> below. A live video slide on its own (e.g. “Only while a service is on”) stays on screen for as long as it’s scheduled. Sound needs the TV’s browser to allow it (see the README); otherwise it plays muted.</div>`;
+    if (s.type === 'countdown') h += field('Counts down to', `<input data-k="source" value="${v('source')}" list="timerNames" placeholder="Empty = the next service (Planning Center)">`) +
+      field('Heading', `<input data-k="heading" value="${v('heading')}" placeholder="Service starts in">`) + field('At zero, show', `<input data-k="after" value="${v('after')}" placeholder="Starting now">`) +
+      field('Background', `<input type="color" data-k="bg" value="${v('bg') || '#0b0d10'}">`) + field('Text color', `<input type="color" data-k="color" value="${v('color') || '#ffffff'}">`) +
+      `<div class="f wide muted">Leave “Counts down to” empty for the next service time from Planning Center, or type a ProPresenter timer’s name (the list shows the timers ProPresenter has now, through the dashboard).</div>`;
+    h += field('Show', `<select data-k="when">${Object.entries(WHEN).map(([k, t]) => `<option value="${k}" ${(s.when || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`);
+    h += field(s.type === 'video' ? 'Show for (seconds; blank = the whole video)' : 'Show for (seconds; blank = the default)', `<input type="number" min="3" max="3600" data-k="seconds" value="${s.seconds == null ? '' : s.seconds}">`);
+    if ((content.playlists || []).length) h += `<div class="f wide"><span>Show on</span><div class="chips"><button type="button" class="chip${(s.playlists || []).length ? '' : ' on'}" data-pls="">All screens</button>` +
+      content.playlists.map(p => `<button type="button" class="chip${(s.playlists || []).includes(p.id) ? ' on' : ''}" data-pls="${esc(p.id)}">${esc(p.name)}</button>`).join('') + `</div></div>`;
+    h += `<div class="f wide"><span>Days (none = every day)</span><div class="chips">${DAYS.map((d, k) => `<button type="button" class="chip${(s.days || []).includes(k) ? ' on' : ''}" data-day="${k}">${d}</button>`).join('')}</div></div>`;
+    h += field('From (time of day)', `<input type="time" data-k="from" value="${v('from')}">`) + field('Until', `<input type="time" data-k="to" value="${v('to')}">`);
+    h += field('First day', `<input type="date" data-k="startDate" value="${v('startDate')}">`) + field('Last day', `<input type="date" data-k="endDate" value="${v('endDate')}">`);
+    return h;
+  }
+  function drawSlides() {
+    const box = $('slides');
+    box.innerHTML = content.slides.length ? content.slides.map((s, i) => `<div class="slide${s.enabled ? '' : ' off'}" data-i="${i}">
+      <div class="slide-head">${thumb(s)}<div class="slide-name"><b>${esc(s.title || (s.type === 'image' || s.type === 'video' ? s.media : '') || s.heading || TYPE[s.type])}</b>
+        <small>${esc(TYPE[s.type])} · ${s.type === 'video' && !s.seconds ? 'whole video' : (s.seconds || content.display.defaultSeconds) + ' s'} · ${esc(schedText(s))}</small></div>
+        <label class="row muted"><input type="checkbox" data-on ${s.enabled ? 'checked' : ''} style="width:auto"> Show</label>
+        <button class="icon" data-mv="-1" title="Move up" ${i ? '' : 'disabled'}>↑</button><button class="icon" data-mv="1" title="Move down" ${i < content.slides.length - 1 ? '' : 'disabled'}>↓</button>
+        <button data-edit>${open[s.id] ? 'Done' : 'Edit'}</button><button class="icon" data-del title="Remove">✕</button></div>
+      ${open[s.id] ? `<div class="slide-body">${slideBody(s, i)}</div>` : ''}</div>`).join('')
+      : '<p class="muted">No slides yet: the player shows the clock and the next service times. Add a slide below.</p>';
+    // designed slides: small pictures drawn by the same renderer as the screens
+    thumbs.forEach(a => a.destroy()); thumbs = [];
+    box.querySelectorAll('[data-dzthumb],[data-dzbig]').forEach(t => { const sl = content.slides.find(x => x.id === (t.dataset.dzthumb || t.dataset.dzbig)); if (sl && window.Designer) thumbs.push(Designer.thumb(t, sl.design)); });
+  }
+  let thumbs = [], preview = { planTimes: [], events: [] }, timerList = [];
+  async function previewData() {   // the real upcoming services and events, for the designer's preview
+    try { const r = await fetch('/api/signage/now'); const j = await r.json(); preview = { planTimes: j.planTimes || [], events: j.events || [] }; } catch { /* offline */ }
+    return preview;
+  }
+  async function openDesigner(s) {
+    await previewData();
+    Designer.open(s.design, { title: s.title || 'Designed slide', media, data: preview, timerNames: timerList,
+      onDone: d => { s.design = d; draw(); } });
+  }
+  $('slides').addEventListener('click', e => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    const i = +el.dataset.i, s = content.slides[i];
+    if (e.target.closest('[data-edit]')) { open[s.id] = !open[s.id]; return draw(); }
+    if (e.target.closest('[data-del]')) { if (confirm('Remove this slide?')) { content.slides.splice(i, 1); draw(); } return; }
+    if (e.target.closest('[data-design]')) return openDesigner(s);
+    const mv = e.target.closest('[data-mv]'); if (mv) { const j = i + +mv.dataset.mv; [content.slides[i], content.slides[j]] = [content.slides[j], content.slides[i]]; return draw(); }
+    const pc = e.target.closest('[data-pls]');
+    if (pc) { const id = pc.dataset.pls, cur = s.playlists || []; s.playlists = !id ? [] : cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]; return draw(); }
+    const d = e.target.closest('[data-day]'); if (d) { const k = +d.dataset.day; s.days = (s.days || []).includes(k) ? s.days.filter(x => x !== k) : [...(s.days || []), k].sort(); return draw(); }
+  });
+  $('slides').addEventListener('change', e => {
+    const el = e.target.closest('[data-i]'); if (!el) return;
+    const s = content.slides[+el.dataset.i];
+    if (e.target.matches('[data-on]')) { s.enabled = e.target.checked; return draw(); }
+    const k = e.target.dataset.k; if (!k) return;
+    s[k] = k === 'seconds' ? (e.target.value === '' ? null : Number(e.target.value)) : k === 'sound' || k === 'bar' ? e.target.value === 'true' : e.target.value;
+    // Redraw only for choices that change the editor (a picture, colors); typed boxes keep focus moving normally
+    if (e.target.tagName === 'SELECT' || e.target.type === 'color') return draw();
+    summary(el, s); dirty();
+  });
+  function summary(el, s) {   // just the slide's one-line summary
+    const n = el.querySelector('.slide-name');
+    if (n) n.innerHTML = `<b>${esc(s.title || (s.type === 'image' || s.type === 'video' ? s.media : '') || s.heading || TYPE[s.type])}</b>` +
+      `<small>${esc(TYPE[s.type])} · ${s.type === 'video' && !s.seconds ? 'whole video' : (s.seconds || content.display.defaultSeconds) + ' s'} · ${esc(schedText(s))}</small>`;
+  }
+  $('slides').addEventListener('input', e => { const el = e.target.closest('[data-i]'), k = e.target.dataset.k; if (el && k && e.target.tagName !== 'SELECT' && e.target.type !== 'number') { const s = content.slides[+el.dataset.i]; s[k] = e.target.value; summary(el, s); dirty(); } });
+  document.querySelector('.add').addEventListener('click', e => {
+    const b = e.target.closest('[data-add]'); if (!b) return;
+    const t = b.dataset.add;
+    if (t === 'design') {   // from a template, then straight into the designer
+      return Designer.pickTemplate((d, tpl) => {
+        const s = { id: 's' + Date.now().toString(36), type: 'design', title: tpl && tpl.id !== 'blank' ? tpl.name : '', enabled: true, media: '', url: '', fit: 'cover', seconds: null, heading: '', body: '',
+          bg: '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: '', sound: false, source: '', after: '', bar: false, design: d };
+        // fill the template's pictures/videos with the first uploaded ones, as a start
+        const img = media.find(m => m.type === 'image'), vid = media.find(m => m.type === 'video');
+        if (d.bg.kind === 'image' && img) d.bg.media = img.name; if (d.bg.kind === 'video' && vid) d.bg.media = vid.name;
+        d.layers.forEach(l => { if (l.kind === 'image' && img) l.media = img.name; if (l.kind === 'video' && vid) l.media = vid.name; });
+        content.slides.push(s); open[s.id] = true; draw(); openDesigner(s);
+      });
+    }
+    const s = { id: 's' + Date.now().toString(36), type: t, title: '', enabled: true, media: '', url: '', fit: t === 'live' ? 'contain' : 'cover', seconds: null, heading: '', body: '',
+      bg: t === 'countdown' ? '#0b0d10' : '#14213d', color: '#ffffff', days: [], from: '', to: '', startDate: '', endDate: '', when: t === 'live' ? 'service' : '', sound: false, source: '', after: '' };
+    content.slides.push(s); open[s.id] = true; draw();
+  });
+
+  // ---- media
+  function drawMedia() {
+    $('media').innerHTML = media.length ? media.map(m => `<div class="m">${m.type === 'image' ? `<div class="thumb" style="background-image:url('/signage/media/${encodeURIComponent(m.name)}')"></div>` : `<div class="thumb"><video src="/signage/media/${encodeURIComponent(m.name)}#t=1" muted preload="metadata"></video></div>`}
+      <div class="cap"><span title="${esc(m.name)}">${esc(m.name)}</span><small class="muted">${(m.size / 1048576).toFixed(m.size > 1048576 * 10 ? 0 : 1)} MB</small><button class="icon" data-delm="${esc(m.name)}" title="Delete">✕</button></div></div>`).join('')
+      : '<p class="muted">Nothing uploaded yet.</p>';
+  }
+  $('media').addEventListener('click', async e => {
+    const b = e.target.closest('[data-delm]'); if (!b) return;
+    if (!confirm('Delete ' + b.dataset.delm + '?')) return;
+    try { media = (await api('media/' + encodeURIComponent(b.dataset.delm), { method: 'DELETE', headers: H })).media; draw(); } catch (er) { alert(er.message); }
+  });
+  function upload(files) {
+    files = [...files]; if (!files.length) return;
+    const one = (i) => {
+      if (i >= files.length) { $('upMsg').textContent = 'Uploaded ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '.'; $('upBar').style.width = '0'; return; }
+      const f = files[i], x = new XMLHttpRequest();
+      x.open('POST', '/api/signage/admin/upload?name=' + encodeURIComponent(f.name)); x.setRequestHeader('X-Dashboard-Admin', '1');
+      x.upload.onprogress = ev => { if (ev.lengthComputable) { $('upBar').style.width = (ev.loaded / ev.total * 100) + '%'; $('upMsg').textContent = 'Uploading ' + f.name + '…'; } };
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) { media = j.media; draw(); one(i + 1); } else { $('upMsg').textContent = '✗ ' + f.name + ': ' + (j.error || 'HTTP ' + x.status); } };
+      x.onerror = () => { $('upMsg').textContent = '✗ ' + f.name + ': the upload stopped'; };
+      x.send(f);
+    };
+    one(0);
+  }
+  $('files').onchange = e => { upload(e.target.files); e.target.value = ''; };
+  const drop = $('drop');
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); });
+
+  // ---- calendars
+  function drawCals() {
+    $('cals').innerHTML = content.calendars.map((c, i) => `<div class="cal" data-c="${i}"><input data-ck="name" value="${esc(c.name)}" placeholder="Name, e.g. Church calendar">
+      <input data-ck="url" value="${esc(c.url)}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"><input type="color" data-ck="color" value="${esc(c.color || '#4ea1ff')}">
+      <button data-test>Test</button><button class="icon" data-delc title="Remove">✕</button>
+      <div class="muted" data-res style="grid-column:1/-1">${calErr[c.url] ? '<span class="bad">✗ ' + esc(calErr[c.url]) + '</span>' : ''}</div></div>`).join('') || '<p class="muted">No calendars yet.</p>';
+  }
+  $('cals').addEventListener('input', e => { const el = e.target.closest('[data-c]'); if (el && e.target.dataset.ck) { content.calendars[+el.dataset.c][e.target.dataset.ck] = e.target.value; dirty(); } });
+  $('cals').addEventListener('click', async e => {
+    const el = e.target.closest('[data-c]'); if (!el) return;
+    const i = +el.dataset.c;
+    if (e.target.closest('[data-delc]')) { content.calendars.splice(i, 1); return draw(); }
+    if (e.target.closest('[data-test]')) {
+      const out = el.querySelector('[data-res]'); out.textContent = 'Checking…';
+      try { const j = await api('test-calendar', { method: 'POST', headers: H, body: JSON.stringify({ url: content.calendars[i].url }) }); out.innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; }
+      catch (er) { out.innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+    }
+  });
+  $('addCal').onclick = () => { content.calendars.push({ name: '', url: '', color: '#4ea1ff' }); draw(); };
+
+  // ---- emergency alerts (CAP)
+  let aStatus = [];
+  function drawAlerts() {
+    const a = content.alerts;
+    document.querySelectorAll('[data-a]').forEach(el => { const v = a[el.dataset.a]; el.value = typeof v === 'boolean' ? String(v) : v == null ? '' : v; });
+    const base = (a.publicBase || location.origin).replace(/\/+$/, '');
+    $('pubRow').classList.toggle('hidden', !a.sources.some(s => s.kind === 'webhook'));
+    $('asrc').innerHTML = a.sources.map((s, i) => { const st = aStatus[i];
+      const res = `<div class="muted" data-sres style="grid-column:1/-1">${st && st.ok === false ? '<span class="bad">✗ ' + esc(st.error) + '</span>' : st && st.ok ? (s.kind === 'webhook' ? `<span class="ok">✓ Last message ${esc(new Date(st.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}: ${esc(st.note)} · ${st.count} showing</span>` : `<span class="ok">✓ Reading it: ${st.count} showing</span>`) : ''}</div>`;
+      if (s.kind === 'webhook') return `<div class="asrc" data-s="${i}"><div class="k">Webhook (pushed by an alerting system)</div>
+      <input data-sk="name" value="${esc(s.name)}" placeholder="Name, e.g. School alerts">
+      <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Main Campus">
+      <select data-sk="severity" title="When a message doesn’t say how serious it is">${['Extreme', 'Severe', 'Moderate', 'Minor'].map(v => `<option value="${v}"${s.severity === v ? ' selected' : ''}>No level given: ${v}</option>`).join('')}</select>
+      <button data-stest>Check</button><button class="icon" data-sdel title="Remove">✕</button>
+      <div class="hook">${s.token ? `<code>${esc(base + '/api/signage/cap-webhook/' + s.token)}</code><button data-hcopy>Copy</button><button data-hnew title="The old address stops working">New secret</button><button data-hclear>Take down what it sent</button>` : '<span class="muted">Save to get this webhook’s address.</span>'}</div>
+      <div class="more"><label class="f"><span>Show an alert with no end time for (minutes)</span><input type="number" min="5" max="1440" data-sk="minutes" value="${esc(s.minutes || 60)}"></label>
+      <label class="f"><span>Test and drill messages</span><select data-sk="tests"><option value="false"${s.tests ? '' : ' selected'}>Don’t show</option><option value="true"${s.tests ? ' selected' : ''}>Show, marked TEST</option></select></label>
+      <label class="f" style="grid-column:1/-1"><span>Only these alert types (comma-separated; empty = all). The webhook doesn’t say if an alert is silent: list only types meant for everyone to see</span><input data-sk="only" value="${esc(s.only || '')}" placeholder="Lockdown, Shelter in Place, Evacuate, Severe Weather"></label>
+      <label class="f" style="grid-column:1/-1"><span>Its own JSON fields (only if it doesn’t send CAP and the alert shows wrong): field=path, …</span><input data-sk="fields" value="${esc(s.fields || '')}" placeholder="event=alert.type, headline=alert.title, description=alert.message, severity=alert.priority, area=building"></label></div>
+      <label class="row muted srp-only" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
+      ${res}</div>`;
+      return `<div class="asrc" data-s="${i}"><div class="k">${s.kind === 'nws' ? 'National Weather Service' : 'CAP feed'}</div>
+      <input data-sk="name" value="${esc(s.name)}" placeholder="${s.kind === 'nws' ? 'Weather' : 'Name, e.g. County EMA'}">
+      ${s.kind === 'nws' ? `<input data-sk="area" value="${esc(s.area)}" placeholder="Area: TN, or TNC001 / TNZ062, or 36.10,-84.13">` : `<input data-sk="url" value="${esc(s.url)}" placeholder="https://… (CAP 1.2 XML, ATOM or GeoJSON)">`}
+      <input data-sk="match" value="${esc(s.match)}" placeholder="Only areas containing (optional): Anderson, 047001">
+      <button data-stest>Test</button><button class="icon" data-sdel title="Remove">✕</button>
+      <label class="row muted srp-only" style="grid-column:1/-1;gap:0.4rem"><input type="checkbox" data-sk="srp" ${s.srp !== false && (s.kind === 'webhook' || s.srp) ? 'checked' : ''} style="width:auto"> SRP format for this source’s alerts (school safety actions: Hold, Secure, Lockdown, Evacuate, Shelter)</label>
+      ${res}</div>`; }).join('')
+      || '<p class="muted">No sources yet. For weather, add the National Weather Service with your county’s code (e.g. TNC001) or the building’s latitude,longitude. For a school or district alerting system that sends webhooks, add a Webhook.</p>';
+  }
+  document.querySelectorAll('input[data-a]:not([type=number])').forEach(el => el.addEventListener('input', () => { content.alerts[el.dataset.a] = el.value; dirty(); }));
+  document.querySelectorAll('[data-a]').forEach(el => el.addEventListener('change', () => {
+    const k = el.dataset.a; content.alerts[k] = k === 'enabled' ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
+  }));
+  $('asrc').addEventListener('input', e => { const el = e.target.closest('[data-s]'), k = e.target.dataset.sk; if (el && k) { const t = e.target;
+    content.alerts.sources[+el.dataset.s][k] = k === 'srp' ? t.checked : k === 'tests' ? t.value === 'true' : t.type === 'number' ? Number(t.value) : t.value; dirty(); } });
+  $('asrc').addEventListener('click', async e => {
+    const el = e.target.closest('[data-s]'); if (!el) return;
+    const i = +el.dataset.s;
+    if (e.target.closest('[data-sdel]')) { content.alerts.sources.splice(i, 1); aStatus.splice(i, 1); return draw(); }
+    if (e.target.closest('[data-hcopy]')) { const c = el.querySelector('code').textContent; try { await navigator.clipboard.writeText(c); e.target.textContent = 'Copied'; } catch { getSelection().selectAllChildren(el.querySelector('code')); } return; }
+    if (e.target.closest('[data-hnew]')) { if (confirm('Make a new secret address? The alerting system must then be given the new one.')) { content.alerts.sources[i].token = ''; draw(); $('saveMsg').textContent = 'Save to get the new address'; } return; }
+    if (e.target.closest('[data-hclear]')) { try { await api('clear-pushed', { method: 'POST', headers: H, body: JSON.stringify({ token: content.alerts.sources[i].token }) }); refreshAlerts(); } catch (er) { alert(er.message); } return; }
+    if (e.target.closest('[data-stest]')) {
+      const out = el.querySelector('[data-sres]'); out.textContent = 'Checking…';
+      try { const j = await api('test-alert-source', { method: 'POST', headers: H, body: JSON.stringify({ source: content.alerts.sources[i] }) }); out.innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>`; }
+      catch (er) { out.innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+    }
+  });
+  $('addNws').onclick = () => { content.alerts.sources.push({ name: 'Weather', kind: 'nws', area: '', url: '', match: '' }); draw(); };
+  $('addCap').onclick = () => { content.alerts.sources.push({ name: '', kind: 'url', area: '', url: '', match: '' }); draw(); };
+  $('addHook').onclick = () => { content.alerts.sources.push({ name: 'School alerts', kind: 'webhook', area: '', url: '', match: '', token: '', minutes: 60, severity: 'Severe', tests: false, fields: '', only: '' }); draw(); $('saveMsg').textContent = 'Save to get the webhook’s address'; };
+  async function refreshAlerts() {
+    try {
+      const j = await api('alerts'); aStatus = j.status || [];
+      $('aNow').innerHTML = !content.alerts.enabled && !j.active.length ? 'Alerts are off.' : j.active.length ? '<div class="alist">' + j.active.map(a =>
+        `<div><span class="sv sv-${esc(a.severity)}">${esc(a.severity)}</span><b>${esc(a.event)}</b>${a.test ? ' (test)' : ''}${a.srp ? ' · SRP ' + esc(a.srp[0].toUpperCase() + a.srp.slice(1)) + ' format' : a.takeover ? ' · fills the screen' : ' · top strip'}${a.expires ? ' · until ' + esc(new Date(a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}<br><small class="muted">${esc((a.area || '').slice(0, 160))}</small></div>`).join('') + '</div>'
+        : 'Nothing active.';
+      if (JSON.stringify(content) === saved) drawAlerts();   // don't redraw over unsaved typing
+    } catch { /* signed out */ }
+  }
+  setInterval(refreshAlerts, 15e3);
+  const sendTest = async takeover => { try { await api('send-test-alert', { method: 'POST', headers: H, body: JSON.stringify({ seconds: 120, takeover }) }); $('testMsg').textContent = 'Test showing on screens for 2 minutes (within 15 seconds).'; refreshAlerts(); } catch (e) { $('testMsg').textContent = '✗ ' + e.message; } };
+  $('testBanner').onclick = () => sendTest(false);
+  $('testFull').onclick = () => sendTest(true);
+  $('testClear').onclick = async () => { try { await api('clear-test-alert', { method: 'POST', headers: H, body: '{}' }); $('testMsg').textContent = 'Test ended.'; refreshAlerts(); } catch (e) { $('testMsg').textContent = '✗ ' + e.message; } };
+
+  // ---- playlists (screens)
+  const plOf = id => (content.playlists || []).find(p => p.id === id);
+  function drawPlaylists() {
+    const pls = content.playlists || [], base = location.origin + '/signage';
+    $('pls').innerHTML = `<div class="pl"><b>All slides</b><code>${esc(base)}</code><span class="muted">${content.slides.length} slide${content.slides.length === 1 ? '' : 's'}</span><button data-plcopy="${esc(base)}">Copy</button><a class="btn" href="/signage" target="_blank" rel="noopener">Open</a></div>` +
+      pls.map((p, i) => { const n = content.slides.filter(s => !(s.playlists || []).length || s.playlists.includes(p.id)).length, u = base + '?p=' + encodeURIComponent(p.id);
+        return `<div class="pl" data-pl="${i}"><input data-plname value="${esc(p.name)}" title="Name (the link keeps “${esc(p.id)}”)"><code>${esc(u)}</code><span class="muted">${n} slide${n === 1 ? '' : 's'}</span>` +
+          `<button data-plcopy="${esc(u)}">Copy</button><span class="row" style="gap:0.3rem"><a class="btn" href="/signage?p=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Open</a><button class="icon" data-pldel title="Remove">✕</button></span></div>`; }).join('');
+  }
+  $('plAdd').onclick = () => {
+    const name = $('plName').value.trim(); if (!name) return $('plName').focus();
+    content.playlists = content.playlists || [];
+    let id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'screen', base = id, n = 2;
+    while (plOf(id)) id = base + '-' + n++;
+    content.playlists.push({ id, name }); $('plName').value = ''; draw();
+  };
+  $('plName').addEventListener('keydown', e => { if (e.key === 'Enter') $('plAdd').click(); });
+  $('pls').addEventListener('input', e => { const r = e.target.closest('[data-pl]'); if (r && e.target.matches('[data-plname]')) { content.playlists[+r.dataset.pl].name = e.target.value; dirty(); } });
+  $('pls').addEventListener('click', async e => {
+    const c = e.target.closest('[data-plcopy]'); if (c) { try { await navigator.clipboard.writeText(c.dataset.plcopy); c.textContent = 'Copied'; } catch { prompt('The link:', c.dataset.plcopy); } return; }
+    const d = e.target.closest('[data-pldel]'), r = e.target.closest('[data-pl]');
+    if (d && r && confirm('Remove this playlist? Its screens will show every slide until they get another link.')) {
+      const id = content.playlists[+r.dataset.pl].id; content.playlists.splice(+r.dataset.pl, 1);
+      content.slides.forEach(s => { s.playlists = (s.playlists || []).filter(x => x !== id); }); draw();
+    }
+  });
+
+  // ---- SRP format
+  const SRP = [['hold', 'Hold'], ['secure', 'Secure'], ['lockdown', 'Lockdown'], ['evacuate', 'Evacuate'], ['shelter', 'Shelter']];
+  function drawSrp() {
+    const r = content.alerts.srp || {};
+    $('srpOn').value = String(!!r.enabled);
+    $('alertsCard').classList.toggle('srp-off', !r.enabled);
+    const pics = media.filter(m => m.type === 'image');
+    $('srpActs').innerHTML = SRP.map(([k, nm]) => { const x = r[k] || {};
+      const local = k === 'evacuate' || k === 'shelter', icon = x.icon || 'official';
+      return `<div class="srp-act" data-srp="${k}"><span class="srp-name"><img src="/signage/srp/${k}.png" alt="" class="srp-ic"><b style="background:${esc(x.color || '#555')}">${nm}</b></span>` +
+        `<input type="color" data-sf="color" value="${esc(x.color || '#555555')}" title="Color (the Foundation’s by default)">` +
+        `<span class="srp-dirs"><span class="srp-dirtext">“${esc(x.text || '')}”</span>${local ? `<input data-sf="local" value="${esc(x.local || '')}" placeholder="${k === 'evacuate' ? 'Local details (optional), e.g. To the football field' : 'Local details (optional), e.g. Tornado: interior hallways'}">` : ''}</span>` +
+        `<select data-sf="icon" title="Icon"><option value="official" ${icon === 'official' ? 'selected' : ''}>The SRP icon</option><option value="none" ${icon === 'none' ? 'selected' : ''}>No icon</option>` +
+        `${pics.map(m => `<option ${m.name === icon ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` +
+        `<button type="button" data-srptest="${k}">Test</button></div>`; }).join('') + `<p class="muted" style="font-size:0.85em;margin:0.2rem 0 0">SRP icons, actions and directives: © The “I Love U Guys” Foundation; trademarks of the Foundation. Used under its <a href="https://iloveuguys.org/Legal-Stuff.html#Terms-and-Conditions" target="_blank" rel="noopener">terms of use</a> (see <code>signage-tool/public/srp/NOTICE.txt</code>).</p>`;
+  }
+  $('srpOn').onchange = () => { content.alerts.srp.enabled = $('srpOn').value === 'true'; $('alertsCard').classList.toggle('srp-off', !content.alerts.srp.enabled); dirty(); };
+  $('srpActs').addEventListener('input', e => {
+    const row = e.target.closest('[data-srp]'), f = e.target.dataset.sf; if (!row || !f) return;
+    content.alerts.srp[row.dataset.srp][f] = e.target.value; if (f === 'color') row.querySelector('b').style.background = e.target.value; dirty();
+  });
+  $('srpActs').addEventListener('click', async e => {
+    const b = e.target.closest('[data-srptest]'); if (!b) return;
+    if (JSON.stringify(content) !== saved) { $('testMsg').textContent = 'Save first, then test.'; return; }
+    try { await api('send-test-alert', { method: 'POST', headers: H, body: JSON.stringify({ seconds: 60, srp: b.dataset.srptest }) }); $('testMsg').textContent = `Test ${b.dataset.srptest} showing on screens for 1 minute (within 15 seconds). “End the test” stops it.`; refreshAlerts(); }
+    catch (er) { $('testMsg').textContent = '✗ ' + er.message; }
+  });
+
+  // ---- live video and countdowns
+  let devs = null, lvPrev = null;
+  function opts(list, cur, none) {
+    const l = [...(list || [])];
+    if (cur && !l.some(x => x.value === cur)) l.unshift({ value: cur, label: cur + ' (not found right now)' });
+    return (none ? `<option value="">${none}</option>` : '') + l.map(x => `<option value="${esc(x.value)}" ${x.value === cur ? 'selected' : ''}>${esc(x.label)}</option>`).join('');
+  }
+  function drawLive() {
+    const L = content.live, B = content.display.box, C = content.display.countdown;
+    document.querySelectorAll('[data-l]').forEach(el => { if (el.tagName !== 'SELECT' || el.dataset.l === 'source' || el.dataset.l === 'quality') el.value = L[el.dataset.l] ?? ''; });
+    $('lvVideo').innerHTML = opts(devs && devs.video, L.video, devs ? '— choose —' : 'Press “Find devices”');
+    $('lvAudio').innerHTML = opts(devs && devs.audio, L.audio, 'No sound');
+    document.querySelectorAll('[data-b]').forEach(el => { el.value = String(B[el.dataset.b]); });
+    document.querySelectorAll('[data-c]').forEach(el => { el.value = C[el.dataset.c] ?? ''; });
+    document.querySelectorAll('.lv-dev').forEach(el => el.classList.toggle('hidden', L.source !== 'device'));
+    document.querySelectorAll('.lv-url').forEach(el => el.classList.toggle('hidden', L.source !== 'url'));
+    document.querySelectorAll('.lv-on').forEach(el => el.classList.toggle('hidden', L.source === 'off'));
+    document.querySelectorAll('.cd-timer').forEach(el => el.classList.toggle('hidden', C.source !== 'timer'));
+    document.querySelectorAll('.cd-svc').forEach(el => el.classList.toggle('hidden', C.source !== 'service'));
+  }
+  const lvSet = (el, obj, k) => { obj[k] = el.type === 'number' ? Number(el.value) : el.value === 'true' ? true : el.value === 'false' ? false : el.value; dirty(); };
+  document.querySelectorAll('[data-l]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { lvSet(el, content.live, el.dataset.l); if (el.tagName === 'SELECT') drawLive(); }));
+  document.querySelectorAll('[data-b]').forEach(el => el.addEventListener('change', () => lvSet(el, content.display.box, el.dataset.b)));
+  document.querySelectorAll('[data-c]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { lvSet(el, content.display.countdown, el.dataset.c); if (el.tagName === 'SELECT') drawLive(); }));
+  $('lvFind').onclick = async () => {
+    $('lvMsg').textContent = 'Looking…';
+    try { devs = await api('live-devices'); $('lvMsg').innerHTML = devs.error ? `<span class="bad">✗ ${esc(devs.error)}</span>` : `Found ${devs.video.length} video and ${devs.audio.length} audio device${devs.audio.length === 1 ? '' : 's'}.`; drawLive(); }
+    catch (er) { $('lvMsg').innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+  };
+  // Preview: plays the real stream (as the screens would), after saving
+  function stopPreview() { if (lvPrev) { lvPrev.destroy && lvPrev.destroy(); lvPrev = null; } $('lvBox').classList.add('hidden'); $('lvBox').innerHTML = ''; $('lvPreview').textContent = 'Preview'; $('lvCheck').classList.add('hidden'); $('lvFrame').classList.add('hidden'); }
+  // What the tool is actually sending: a frame from the stream (tells a black feed from a player that isn't playing)
+  $('lvCheck').onclick = async () => {
+    const box = $('lvFrame'), txt = box.querySelector('p'), img = box.querySelector('img');
+    box.classList.remove('hidden'); txt.textContent = 'Reading a frame from the stream…'; img.removeAttribute('src');
+    try {
+      const f = await api('live-frame');
+      if (!f.ok) { txt.textContent = f.message; return; }
+      img.src = f.image;
+      txt.innerHTML = `What the tool is sending: ${esc(f.size)}${f.fps ? ', ' + esc(f.fps) + ' fps' : ''}, ${f.audio ? 'with' : 'no'} sound, brightness ${f.brightness == null ? '?' : f.brightness + ' %'}.<br>` +
+        (f.black ? '<span class="bad">The picture is black: the device is sending black.</span> Mac: allow camera access (System Settings → Privacy & Security → Camera → Terminal, or the app that starts the tool) and restart the tool; check that no other app is using the camera. Capture box: check that it has a signal (its light), and the SDI cable.'
+          : 'The picture is fine here. If the preview above stays black, the browser isn’t playing the stream: see the player status, and try another browser.');
+    } catch (er) { txt.textContent = '✗ ' + er.message; }
+  };
+  $('lvPreview').onclick = () => {
+    if (lvPrev) return stopPreview();
+    if (JSON.stringify(content) !== saved) { $('lvMsg').textContent = 'Save first, then preview.'; return; }
+    // The preview is the screens' own player (/signage?live=1): what it shows here is what the TVs do
+    const box = $('lvBox'); box.classList.remove('hidden'); $('lvPreview').textContent = 'Stop preview';
+    box.innerHTML = '<iframe src="/signage?live=1" title="Live video preview" style="width:100%;height:100%;border:0;display:block" allow="autoplay"></iframe>';
+    const f = box.querySelector('iframe');
+    lvPrev = { destroy: () => { box.innerHTML = ''; },
+      state: () => {
+        let s = null; try { s = f.contentWindow.__live && f.contentWindow.__live(); } catch { /* loading */ }
+        if (!s) return 'loading the player…';
+        return (s.playing ? `playing${s.w ? ' ' + s.w + '×' + s.h : ''}` : 'waiting for video…') + (s.behind != null && s.playing ? `, ${s.behind.toFixed(1)} s buffered behind live` : '');
+      },
+      engine: () => { try { const s = f.contentWindow.__live && f.contentWindow.__live(); return s ? s.engine : ''; } catch { return ''; } } };
+    $('lvCheck').classList.remove('hidden');
+    lvStatus();
+  };
+  async function lvStatus() {
+    if (!lvPrev) return;
+    try {
+      const st = await api('live-status');
+      const pl = !lvPrev ? '' : !st.ready ? ' · preview: waiting for the stream' : ` · preview: ${esc(lvPrev.state())} (${esc(lvPrev.engine())})`;
+      const lg = $('lvLog'); lg.classList.toggle('hidden', !(st.events || []).length);
+      const t = x => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+      const txt = (st.events || []).map(e => t(e.at) + '  ' + e.m).join('\n');
+      if (lg.querySelector('pre').textContent !== txt) lg.querySelector('pre').textContent = txt;
+      $('lvMsg').innerHTML = (st.error ? `<span class="bad">✗ ${esc(st.error)}</span>` : st.ready ? '<span class="ok">✓ Live</span>' : st.running ? 'Starting (a few seconds)…' : 'Connecting…') + pl;
+    } catch { /* signed out */ }
+    setTimeout(lvStatus, 2000);
+  }
+  async function loadTimerNames() {
+    try {
+      const t = await api('timer-names');
+      timerList = t.names; $('timerNames').innerHTML = t.names.map(n => `<option value="${esc(n)}">`).join('');
+      $('ppMsg').innerHTML = t.connected ? `ProPresenter timers (through the dashboard): ${t.names.map(esc).join(', ') || 'none'}` : `ProPresenter timers aren’t available: ${esc(t.error || 'not connected')}. They come through the production dashboard (its address is under “This signage tool”).`;
+    } catch { /* signed out */ }
+  }
+
+  // ---- display
+  function drawDisplay() { document.querySelectorAll('[data-d]').forEach(el => { const v = content.display[el.dataset.d]; el.value = typeof v === 'boolean' ? String(v) : v; }); }
+  document.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
+    const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
+  }));
+
+  function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawAlerts(); drawSrp(); drawLive(); drawDisplay(); dirty(); }
+  load().catch(() => {});
+})();
+</script>
+</body>
+</html>

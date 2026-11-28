@@ -1,0 +1,4 @@
+# Settings (hashed password, addresses) and content (pictures, videos, webhook secrets): never commit
+config.json
+config.json.tmp
+data/
