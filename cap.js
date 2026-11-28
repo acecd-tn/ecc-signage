@@ -7,13 +7,12 @@
  * - "url": any CAP feed: a single CAP 1.2 <alert>, a document holding several <alert>s (IPAWS public feeds), an ATOM
  *   feed with CAP fields in its entries, or NWS-style GeoJSON. "Only areas containing" keeps alerts whose area text or
  *   geocodes (SAME / FIPS like 047001, UGC like TNZ062) contain one of the words, for statewide or national feeds.
- * - "webhook": for alerting platforms that only push (a school or district mass-notification system). Nothing is
+ * - "webhook": for alerting platforms that only push (a mass-notification or CAD/alerting system). Nothing is
  *   fetched: the platform POSTs to /api/signage/cap-webhook/<secret> (signage.js checks the secret) and receive()
  *   reads the body: CAP 1.2 XML, CAP-shaped or NWS GeoJSON JSON, or the platform's own JSON / form fields (common
  *   names like title, message, severity are found by themselves; "fields" maps any others). An all-clear / cancel
  *   message takes the alert down; otherwise it stays until it expires (or for "minutes" when the message has no end).
  *   What was pushed is kept in data/pushed-alerts.json, so a restart in the middle of an emergency keeps it.
- *   Emergent (E3) webhooks are recognised in both of its formats (E3 Standard JSON, CAP Standard); see emergentCap().
  *
  * The addresses stay on the server (an IPAWS address can carry an access pin); screens only get the alert text.
  * Nothing is fetched unless alerts are turned on and a source is added.
@@ -22,20 +21,7 @@
 
 const SEV = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1, Unknown: 0 };
 
-// The Standard Response Protocol (SRP, the "I Love U Guys" Foundation): an alert whose event, headline, instruction or
-// description names one of its five actions is shown in that action's format (like Rise Vision's SRP templates).
-// Only for sources with SRP on (a school's alerting system, not weather: "secure loose objects" isn't a Secure).
-const SRP_WORDS = { lockdown: /\block[\s-]?down\b/i, evacuate: /\bevacuat(e|ion|ing)\b/i, shelter: /\bshelter(ing)?\b/i,
-  secure: /\b(secure|lock[\s-]?out)\b/i, hold: /\bhold\b/i };
-function srpOf(a) {
-  for (const f of [a.event, a.headline, a.instruction, a.description]) {   // the first field that names one; in it, the first named
-    let best = null;
-    for (const k of Object.keys(SRP_WORDS)) { const m = SRP_WORDS[k].exec(String(f || '')); if (m && (!best || m.index < best.i)) best = { k, i: m.index }; }
-    if (best) return best.k;
-  }
-  return '';
-}
-const UA = 'WorshipDashboard-signage/1.0 (church information display)';
+const UA = 'ECC-signage/1.0 (information display)';
 
 // ---------------------------------------------------------------- tiny XML reading (CAP is flat and regular)
 function decode(s) {
@@ -54,37 +40,14 @@ function capInfo(alert) {   // the English <info> (or the first)
 }
 function fromCapXml(x) {
   const info = capInfo(x), areas = blocks(info, 'area');
-  const params = Object.fromEntries(blocks(info, 'parameter').map(p => [tag(p, 'valueName'), tag(p, 'value')]));
-  return emergentCap(params, norm({
+  return norm({
     id: tag(x, 'identifier'), sender: tag(x, 'sender'), sent: tag(x, 'sent'), status: tag(x, 'status'), msgType: tag(x, 'msgType'),
     references: tag(x, 'references'), event: tag(info, 'event'), headline: tag(info, 'headline'), description: tag(info, 'description'),
     instruction: tag(info, 'instruction'), severity: tag(info, 'severity'), urgency: tag(info, 'urgency'), certainty: tag(info, 'certainty'),
     onset: tag(info, 'onset') || tag(info, 'effective'), expires: tag(info, 'expires'), senderName: tag(info, 'senderName'),
     area: areas.map(a => tag(a, 'areaDesc')).filter(Boolean).join('; '),
     geocodes: areas.flatMap(a => blocks(a, 'geocode').map(g => tag(g, 'value'))).filter(Boolean),
-  }));
-}
-// Emergent (E3) "CAP Standard" webhooks: the identifier is e3-alert-<id>-<event>, so each event of one alert has its
-// own identifier and the end doesn't name the start. Give them all the alert's id so they replace / end each other.
-const E3_EVENT = /^alert\.(created|updated|cancelled|ended)$/;
-function emergentCap(params, a) {
-  const m = a.id.match(/^e3-alert-(\d+)-(alert\.\w+)$/);
-  if (!m && !params.alert_id) return a;
-  const id = 'e3-alert-' + (m ? m[1] : params.alert_id), ev = m ? m[2] : '';
-  const ends = /cancelled|ended/.test(ev) || (!ev && a.msgType === 'Cancel');
-  return { ...a, id, msgType: ends ? 'Cancel' : 'Alert', references: ends ? [id] : [], e3: ev || 'alert.' + (ends ? 'ended' : 'created'),
-    status: /^(1|true|yes)$/i.test(params.is_drill || '') || a.status === 'Exercise' ? 'Exercise' : a.status,
-    area: a.area || params.group_name || '', senderName: a.senderName || params.account_name || '' };
-}
-// Emergent "E3 Standard" JSON: { event: 'alert.created', alert: { id, name, alert_type: { name }, group: { name }, is_drill, … } }
-// It has no message text or level: the alert type is the headline, the source's "No level given" sets the level.
-function fromEmergentJson(o) {
-  const a = o.alert, id = 'e3-alert-' + a.id, ends = /cancelled|ended/.test(o.event);
-  const pick = v => (v && typeof v === 'object' ? v.name : v) || '';
-  return { ...norm({ id, sent: a.updated_at || a.created_at, status: /^(1|true|yes)$/i.test(String(a.is_drill)) ? 'Exercise' : 'Actual',
-    msgType: ends ? 'Cancel' : 'Alert', references: ends ? id : '', event: pick(a.alert_type) || a.name || 'Emergency alert',
-    headline: a.message || a.title || '', description: a.description || a.body || '', area: pick(a.group) || pick(a.location),
-    senderName: pick(a.account) }), e3: o.event };
+  });
 }
 function fromAtomEntry(e) {   // NWS-style ATOM: the CAP fields are in the entry itself
   return norm({
@@ -216,7 +179,6 @@ function parsePush(body, contentType, fields) {
   const list = Array.isArray(j) ? j : j.features ? j.features : [j];
   return list.flatMap(o => {
     if (!o || typeof o !== 'object') return [];
-    if (E3_EVENT.test(o.event) && o.alert && typeof o.alert === 'object' && o.alert.id != null) return [fromEmergentJson(o)];
     const cap = Object.values(o).find(v => typeof v === 'string' && /<(?:[\w-]+:)?alert[\s>]/.test(v));   // CAP XML inside a JSON field
     if (cap && !fieldMap(fields).event) return blocks(cap, 'alert').map(fromCapXml);
     if (o.type === 'Feature' && o.properties) return [fromGeoJson(o)];
@@ -244,10 +206,10 @@ function createCap(o) {
   const key = s => s.kind === 'webhook' ? 'webhook|' + s.token : s.kind + '|' + sourceUrl(s) + '|' + (s.match || '');
   const isPush = k => k.startsWith('webhook|');
   // Pushed alerts survive a restart
-  try { for (const [k, v] of Object.entries((o.store && o.store.load()) || {})) if (isPush(k) && v && Array.isArray(v.alerts)) state.set(k, { at: +v.at || 0, ok: v.at ? true : null, error: '', note: String(v.note || ''), alerts: v.alerts, ended: Array.isArray(v.ended) ? v.ended : [] }); } catch { /* none yet */ }
+  try { for (const [k, v] of Object.entries((o.store && o.store.load()) || {})) if (isPush(k) && v && Array.isArray(v.alerts)) state.set(k, { at: +v.at || 0, ok: v.at ? true : null, error: '', note: String(v.note || ''), alerts: v.alerts }); } catch { /* none yet */ }
   function savePushed() {
     if (!o.store) return;
-    const out = {}; for (const [k, v] of state) if (isPush(k)) out[k] = { at: v.at, note: v.note, alerts: v.alerts, ended: v.ended || [] };
+    const out = {}; for (const [k, v] of state) if (isPush(k)) out[k] = { at: v.at, note: v.note, alerts: v.alerts };
     try { o.store.save(out); } catch (e) { o.log(`Signage alerts: couldn’t save pushed alerts: ${e.message}`); }
   }
 
@@ -279,7 +241,7 @@ function createCap(o) {
         st.at = Date.now(); state.set(k, st);
         try {
           const list = await fetchOne(src), before = new Set(st.alerts.map(a => a.id));
-          st.alerts = list.map(a => ({ ...a, source: src.name || (src.kind === 'nws' ? 'National Weather Service' : 'CAP feed'), srpOk: src.srp === true }));
+          st.alerts = list.map(a => ({ ...a, source: src.name || (src.kind === 'nws' ? 'National Weather Service' : 'CAP feed') }));
           for (const a of visible(st.alerts)) if (!before.has(a.id)) o.log(`Signage alert: ${a.event} (${a.severity}) ${a.area ? '— ' + a.area.slice(0, 80) : ''}`);
           if (st.ok === false) o.log(`Signage alerts: "${src.name || k}" working again`);
           st.ok = true; st.error = '';
@@ -302,12 +264,8 @@ function createCap(o) {
     catch (e) { st.at = now; st.note = 'Couldn’t read the last message: ' + e.message; savePushed(); o.log(`Signage alerts: webhook "${src.name || 'webhook'}": ${e.message}`); return { ok: false, error: e.message }; }
     const words = matchWords(src), name = src.name || 'Alert system';
     const only = String(src.only || '').split(',').map(w => w.trim().toLowerCase()).filter(Boolean);
-    st.ended = (st.ended || []).filter(e => now - e.at < 7 * 86400e3);
     let added = 0, cleared = 0, tests = 0, elsewhere = 0, skipped = 0;
     for (const a of list) {
-      // Emergent: an alert that has ended never comes back (its webhooks can arrive late or out of order)
-      if (a.e3 === 'alert.ended' && !st.ended.some(e => e.id === a.id)) st.ended.push({ id: a.id, at: now });
-      else if (a.e3 && a.msgType !== 'Cancel' && st.ended.some(e => e.id === a.id)) continue;
       if (a.status === 'Test' || a.status === 'Exercise' || a.status === 'System') {
         if (!src.tests) { tests++; continue; }
         a.status = 'Actual'; a.pushTest = true;
@@ -317,8 +275,7 @@ function createCap(o) {
         // CAP: it names what it replaces. The platform's own "all clear": the alert with its id, or everything from this webhook
         const refs = new Set(a.references);
         if (a.msgType === 'Cancel' && !refs.size) { if (a.id && st.alerts.some(x => x.id === a.id)) refs.add(a.id); else st.alerts.forEach(x => refs.add(x.id)); }
-        // (Emergent's type change is alert.cancelled for the old type + alert.updated for the new: only the old type goes)
-        const gone = x => refs.has(x.id) && (a.e3 !== 'alert.cancelled' || x.event.toLowerCase() === a.event.toLowerCase());
+        const gone = x => refs.has(x.id);
         const before = st.alerts.length; st.alerts = st.alerts.filter(x => !gone(x)); cleared += before - st.alerts.length;
         if (a.msgType === 'Cancel') continue;
         a.references = [];
@@ -328,10 +285,10 @@ function createCap(o) {
       if (!a.id) a.id = 'push-' + now.toString(36) + '-' + added;
       if (SEV[a.severity] == null || a.severity === 'Unknown') a.severity = src.severity || 'Severe';
       if (a.urgency === 'Unknown') a.urgency = 'Immediate';
-      // No end given: show it for a while. Emergent sends alert.ended, so its alerts stay until then (24 h at most).
-      if (!a.expires || a.expires <= now) a.expires = now + (a.e3 ? 24 * 60 : src.minutes || 60) * 60e3;
+      // No end given: show it for a while
+      if (!a.expires || a.expires <= now) a.expires = now + (src.minutes || 60) * 60e3;
       a.sent = Math.min(a.sent || now, now);
-      a.source = name; a.srpOk = src.srp !== false;   // (webhooks: SRP on unless turned off)
+      a.source = name;
       st.alerts = st.alerts.filter(x => x.id !== a.id).concat(a);
       added++;
       if (visible([a]).length) o.log(`Signage alert (pushed by ${name}): ${a.event} (${a.severity})${a.area ? ' — ' + a.area.slice(0, 80) : ''}`);
@@ -371,13 +328,9 @@ function createCap(o) {
     if (c.enabled) { const seen = new Set(); for (const st of state.values()) for (const a of visible(st.alerts)) if (!seen.has(a.id)) { seen.add(a.id); list.push(a); } }
     if (test && test.until > Date.now()) list.unshift(test.alert); else test = null;
     list.sort((a, b) => (a.test ? -1 : 0) - (b.test ? -1 : 0) || SEV[b.severity] - SEV[a.severity] || b.sent - a.sent);
-    const srpOn = !!(c.srp && c.srp.enabled);
-    return list.slice(0, 20).map(a => {
-      const srp = (srpOn || a.test) && a.srpOk ? srpOf(a) : '';   // an SRP action always fills the screen (tests of one: also before it's on)
-      return { id: a.id, event: a.event, headline: a.headline, description: a.description, instruction: a.instruction,
-        severity: a.severity, urgency: a.urgency, certainty: a.certainty, onset: a.onset, expires: a.expires, sent: a.sent, area: a.area,
-        sender: a.senderName || a.source || '', takeover: srp ? true : a.test ? !!a.testTakeover : takesOver(a), test: !!a.test || !!a.pushTest, srp };
-    });
+    return list.slice(0, 20).map(a => ({ id: a.id, event: a.event, headline: a.headline, description: a.description, instruction: a.instruction,
+      severity: a.severity, urgency: a.urgency, certainty: a.certainty, onset: a.onset, expires: a.expires, sent: a.sent, area: a.area,
+      sender: a.senderName || a.source || '', takeover: a.test ? !!a.testTakeover : takesOver(a), test: !!a.test || !!a.pushTest }));
   }
   function status() {
     const c = o.config();
@@ -396,16 +349,15 @@ function createCap(o) {
         (list.length ? `, ${vis.length} at or above your level` + (first ? ` (e.g. ${first.event}${first.area ? ' — ' + first.area.slice(0, 60) : ''})` : '') : ' (nothing active is normal)') };
     } catch (e) { return { ok: false, message: 'Couldn’t read it: ' + e.message }; }
   }
-  function sendTest(seconds, takeover, action) {
-    const now = Date.now(), secs = Math.max(10, Math.min(600, Number(seconds) || 120)), srp = SRP_WORDS[action] ? action : '';
-    const name = srp ? srp[0].toUpperCase() + srp.slice(1) : 'Test alert';
-    test = { until: now + secs * 1000, alert: { ...norm({ id: 'test-' + now, event: name, severity: takeover || srp ? 'Extreme' : 'Moderate', urgency: 'Immediate',
-      headline: 'This is a test of the alert display. No action is needed.', instruction: srp ? '' : 'If this were a real alert, instructions would appear here.',
-      area: 'This building', expires: new Date(now + secs * 1000).toISOString(), senderName: 'Signage test' }), test: true, testTakeover: !!takeover || !!srp, srpOk: !!srp } };
-    o.log(`Signage alerts: test ${srp ? srp + ' (SRP) ' : ''}alert sent to screens for ${secs} s`);
+  function sendTest(seconds, takeover) {
+    const now = Date.now(), secs = Math.max(10, Math.min(600, Number(seconds) || 120));
+    test = { until: now + secs * 1000, alert: { ...norm({ id: 'test-' + now, event: 'Test alert', severity: takeover ? 'Extreme' : 'Moderate', urgency: 'Immediate',
+      headline: 'This is a test of the alert display. No action is needed.', instruction: 'If this were a real alert, instructions would appear here.',
+      area: 'This building', expires: new Date(now + secs * 1000).toISOString(), senderName: 'Signage test' }), test: true, testTakeover: !!takeover } };
+    o.log(`Signage alerts: test alert sent to screens for ${secs} s`);
   }
   function clearTest() { test = null; }
   return { poll, forScreens, status, testSource, sendTest, clearTest, receive, clearPushed };
 }
 
-module.exports = { createCap, parseFeed, parsePush, nwsUrl, srpOf, SEV };
+module.exports = { createCap, parseFeed, parsePush, nwsUrl, SEV };
