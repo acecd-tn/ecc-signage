@@ -284,6 +284,20 @@
     c.className = show ? (k.corner || 'tr') : 'hidden';
   }
 
+  // Data tiles: their values come from the server (which reads the sources), only while a slide with tiles is on screen
+  var tileCache = {};
+  function loadTiles(id, api) {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/data?slide=' + encodeURIComponent(id));
+    x.onload = function () {
+      var j; try { j = JSON.parse(x.responseText); } catch (e) { return; }
+      tileCache[id] = j.tiles || {};
+      if (api && current && current.id === id) api.tiles(tileCache[id]);
+    };
+    x.send();
+  }
+  setInterval(function () { var a = designs[front]; if (a && a.hasTiles && current && current.type === 'design') loadTiles(current.id, a); }, 15e3);
+
   function load() {
     var x = new XMLHttpRequest();
     x.open('GET', '/api/signage/now' + (PLAYLIST ? '?p=' + encodeURIComponent(PLAYLIST) : ''));
@@ -354,9 +368,10 @@
     };
     var dw = el.querySelector('[data-design]');
     if (dw && window.SignageDesign) {
-      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, live: function (box, snd) { return Live(box, snd); } });
+      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, tiles: tileCache[s.id], live: function (box, snd) { return Live(box, snd); } });
       window.SignageDesign.fitInto(api, dw);
       designs[back] = api; lives[back] = { mute: api.mute, destroy: api.destroy };
+      if (api.hasTiles) loadTiles(s.id, api);
       show(); timer = setTimeout(next, secs); return;
     }
     var lw = el.querySelector('[data-live]');

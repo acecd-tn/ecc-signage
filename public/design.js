@@ -3,9 +3,12 @@
  * video, calendar events, QR codes, shapes), drawn the same way by the player (signage.html) and the editor
  * (signage-admin.html), so what is designed is what the screens show. Plain older JavaScript, for TV browsers.
  *
- * SignageDesign.render(slide, opts) -> { el, tick(), mute(on), destroy() }
- *   opts: { editor, still (thumbnails: videos don't play), live(box, sound) -> { mute, destroy } (player only),
- *           remaining(at) -> { secs } | null (the player: its clock, set by the server's), data: { events } }
+ * SignageDesign.render(slide, opts) -> { el, tick(), mute(on), tiles(values), hasTiles, destroy() }
+ *   opts: { editor, still (thumbnails: videos and web pages don't load), live(box, sound) -> { mute, destroy } (player only),
+ *           remaining(at) -> { secs } | null (the player: its clock, set by the server's), data: { events },
+ *           tiles: { layerId: { v, list, stale, err } } (data tiles' values, from the server; also later with api.tiles()) }
+ * Web page layers are iframes in their own box: at the box's size and zoomed, or a page of pageW x pageH scaled to fit
+ * (contain) or to fill (cover) the box, e.g. a full-size dashboard as a quarter-screen tile.
  * A countdown counts down to its own date and time (layer.at, "YYYY-MM-DDTHH:MM", this screen's local time).
  * SignageDesign.templates: starting points for new designed slides.
  */
@@ -15,7 +18,7 @@
   var FONTS = { Inter: "'Inter', system-ui, sans-serif", Montserrat: "'Montserrat', system-ui, sans-serif", Oswald: "'Oswald', 'Arial Narrow', sans-serif",
     'Playfair Display': "'Playfair Display', Georgia, serif", System: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" };
   var KINDS = { text: 'Text', countdown: 'Countdown', clock: 'Clock', image: 'Picture', video: 'Video', live: 'Live video', events: 'Calendar events',
-    qr: 'QR code', shape: 'Shape' };
+    qr: 'QR code', shape: 'Shape', web: 'Web page', tile: 'Data tile' };
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function hm(t, ampm) { var d = new Date(t), h = d.getHours() % 12 || 12; return h + ':' + pad(d.getMinutes()) + (ampm ? ' ' + (d.getHours() >= 12 ? 'PM' : 'AM') : ''); }
@@ -69,7 +72,19 @@
       '.dz-live{position:relative;width:100%;height:100%;background:#000}.dz-live .lmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9aa4b2;font-size:28px}' +
       '.dz-ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;font:700 34px Inter,system-ui,sans-serif;' +
       'color:rgba(255,255,255,.85);background:repeating-linear-gradient(45deg,#1c2430,#1c2430 24px,#222c3a 24px,#222c3a 48px);border:3px dashed rgba(255,255,255,.35)}' +
-      '.dz-ph small{font-size:22px;font-weight:600;opacity:.7}';
+      '.dz-ph small{font-size:22px;font-weight:600;opacity:.7;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.dz-web{position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;background:#000;contain:strict}' +
+      '.dz-web iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff;display:block}' +
+      '.dz-tile{display:flex;flex-direction:column;justify-content:center;width:100%;height:100%;min-width:0;gap:.08em}.dz-tile.has-list{justify-content:flex-start}' +
+      '.dz-tile .lb{flex-shrink:0;font-size:.2em;font-weight:700;letter-spacing:.05em;text-transform:uppercase;line-height:1.2;white-space:normal;display:flex;gap:.6em;align-items:flex-start;justify-content:space-between}' +
+      '.dz-tile .lb>span:first-child{opacity:.8;overflow:hidden;max-height:2.4em}' +
+      '.dz-tile .v{flex-shrink:0;font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap}.dz-tile .v small{font-size:.36em;font-weight:600;opacity:.75;margin-left:.15em}' +
+      '.dz-tile.warn .v{color:#fbbf24}.dz-tile.alarm .v{color:#f87171}.dz-tile.stale .v{opacity:.4}' +
+      '.dz-tile .st{flex-shrink:0;font-size:.85em;letter-spacing:.08em;padding:.1em .45em;border-radius:.3em;background:#6b7280;color:#fff;font-weight:800;white-space:nowrap}' +
+      '.dz-tile.warn .st.lvl{background:#b45309}.dz-tile.alarm .st.lvl{background:#b91c1c}' +
+      '.dz-tile .ls{flex:1 1 auto;font-size:.2em;font-weight:500;line-height:1.25;display:flex;flex-direction:column;gap:.3em;margin-top:.4em;min-height:0;overflow:hidden}' +
+      '.dz-tile .ls div{flex-shrink:0;display:flex;gap:.8em;white-space:nowrap;overflow:hidden;border-top:1px solid rgba(255,255,255,.14);padding-top:.3em}' +
+      '.dz-tile .ls span{overflow:hidden;text-overflow:ellipsis}.dz-tile .ls span:first-child{opacity:.75;font-variant-numeric:tabular-nums}';
     document.head.appendChild(s);
   }
 
@@ -102,9 +117,52 @@
     return html + '</div>';
   }
 
+  // ---- data tiles: format a value, and its level (thresholds: warn = amber, alarm = red; low: lower is worse)
+  function tileText(l, v) {
+    if (v == null || v === '') return '—';
+    var n = typeof v === 'number' ? v : Number(v), dec = l.decimals || 0;
+    if (l.fmt === 'text' || !isFinite(n) || (typeof v === 'string' && !/^\s*-?[\d.]+\s*$/.test(v))) return String(v);
+    if (l.fmt === 'duration') {
+      if (Math.abs(n) < 60) return n.toFixed(dec) + ' s';
+      return fmt(n);
+    }
+    if (l.fmt === 'percent') return n.toFixed(dec) + '%';
+    if (l.fmt === 'fraction') return (n * 100).toFixed(dec) + '%';
+    return n.toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+  function tileLevel(l, v) {
+    var n = typeof v === 'number' ? v : Number(v);
+    if (v == null || v === '' || !isFinite(n)) return '';
+    if (l.fmt === 'fraction') n = n * 100;
+    var past = function (t) { return t != null && t !== '' && (l.low ? n <= t : n >= t); };
+    return past(l.alarm) ? 'alarm' : past(l.warn) ? 'warn' : '';
+  }
+  function tileHtml(l, d, editor) {
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    if (!d && editor) d = { v: l.fmt === 'percent' || l.fmt === 'fraction' ? (l.fmt === 'fraction' ? 0.942 : 94.2) : l.fmt === 'duration' ? 7 : 12, sample: true };
+    d = d || {};
+    var lvl = tileLevel(l, d.v), badge = d.stale && !d.sample ? '<span class="st">' + (d.err && d.at == null ? 'NO DATA' : 'STALE') + '</span>' : lvl === 'alarm' ? '<span class="st lvl">ALERT</span>' : '';
+    var rows = d.list || (editor && l.listPath ? [['10:42', 'Sample call', 'Main St'], ['10:37', 'Sample call', 'Oak Ave']] : null);
+    var h = '<div class="dz-tile ' + lvl + (d.stale && !d.sample ? ' stale' : '') + (rows ? ' has-list' : '') + '">' + (l.label || badge ? '<div class="lb"><span>' + esc(l.label) + '</span>' + badge + '</div>' : '') +
+      '<div class="v">' + esc(tileText(l, d.v)) + (l.unit ? '<small>' + esc(l.unit) + '</small>' : '') + '</div>';
+    if (rows && rows.length) h += '<div class="ls">' + rows.slice(0, Math.max(1, Math.min(12, l.count || 5))).map(function (r) { return '<div>' + r.map(function (c) { return '<span>' + esc(c) + '</span>'; }).join('') + '</div>'; }).join('') + '</div>';
+    else if (d.list && !d.list.length) h += '<div class="ls"><div><span>None</span></div></div>';
+    return h + '</div>';
+  }
+  // ---- web pages: the iframe's size and scale inside a w x h box
+  function webBox(l, w, h) {
+    if (l.fit === 'contain' || l.fit === 'cover') {
+      var pw = l.pageW || 1920, ph = l.pageH || 1080, s = l.fit === 'contain' ? Math.min(w / pw, h / ph) : Math.max(w / pw, h / ph);
+      return { w: pw, h: ph, s: s, x: (w - pw * s) / 2, y: (h - ph * s) / 2 };
+    }
+    var z = (l.zoom || 100) / 100;
+    return { w: w / z, h: h / z, s: z, x: 0, y: 0 };
+  }
+  function hostOf(u) { var m = /^https?:\/\/([^\/?#]+)/i.exec(String(u || '')); return m ? m[1] : ''; }
+
   function render(slide, opts) {
     styles(); opts = opts || {};
-    var root = el('div', '', 'dz'), lives = [], ticks = [], fits = [], bg = slide.bg || {};
+    var root = el('div', '', 'dz'), lives = [], ticks = [], fits = [], timers = [], tiles = [], bg = slide.bg || {};
     // ---- background
     var b = el('div', '', 'dz-bg');
     if (bg.kind === 'gradient') b.style.background = 'linear-gradient(' + (bg.angle == null ? 135 : bg.angle) + 'deg,' + (bg.color || '#14213d') + ',' + (bg.color2 || '#0b0d10') + ')';
@@ -173,7 +231,29 @@
         if (opts.editor) lv.innerHTML = '<div class="dz-ph">● LIVE<small>live video</small></div>';
         else if (opts.live) lives.push(opts.live(lv, !!l.sound));
       }
-      if (l.kind === 'image' || l.kind === 'video' || l.kind === 'live') e.style.padding = '0';
+      else if (l.kind === 'web') {
+        inner.style.height = '100%'; var wb = el('div', '', 'dz-web'); inner.appendChild(wb);
+        if (!l.url || opts.editor || opts.still) {
+          // the designer and thumbnails show where the page goes (it loads on the screens)
+          wb.innerHTML = '<div class="dz-ph">Web page<small>' + (l.url ? hostOf(l.url) : 'enter its address in the panel') + '</small>' +
+            (l.url ? '<small>' + (l.fit === 'zoom' || !l.fit ? 'zoom ' + (l.zoom || 100) + '%' : (l.pageW || 1920) + '×' + (l.pageH || 1080) + (l.fit === 'cover' ? ', filling the box' : ', scaled to fit')) + (l.reload ? ' · reloads every ' + l.reload + ' min' : '') + '</small>' : '') + '</div>';
+        } else {
+          var b2 = (st.border || 0) * 2, g = webBox(l, Math.max(1, (l.w || 400) - b2), Math.max(1, (l.h || 200) - b2));
+          var fr = document.createElement('iframe');
+          // the same as a web page slide, plus a sandbox: the page can't navigate the screen away or open windows
+          fr.setAttribute('allow', 'autoplay; fullscreen'); fr.setAttribute('referrerpolicy', 'no-referrer');
+          fr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+          fr.setAttribute('title', l.name || hostOf(l.url) || 'Web page'); fr.setAttribute('scrolling', 'no'); fr.tabIndex = -1;
+          fr.style.width = Math.round(g.w) + 'px'; fr.style.height = Math.round(g.h) + 'px';
+          fr.style.transform = 'translate(' + g.x + 'px,' + g.y + 'px) scale(' + g.s + ')';
+          fr.src = l.url; wb.appendChild(fr);
+          if (l.reload) (function (fr, u) { timers.push(setInterval(function () { fr.src = 'about:blank'; setTimeout(function () { fr.src = u; }, 50); }, l.reload * 60e3)); })(fr, l.url);
+        }
+      } else if (l.kind === 'tile') {
+        inner.style.height = '100%'; inner.innerHTML = tileHtml(l, (opts.tiles || {})[l.id], opts.editor);
+        var tf = { e: e, size: st.size || 64 }; tiles.push({ layer: l, inner: inner, fit: tf }); fits.push(tf);   // (a long value gets smaller)
+      }
+      if (l.kind === 'image' || l.kind === 'video' || l.kind === 'live' || l.kind === 'web') e.style.padding = '0';
       if (l.hidden && opts.editor) e.style.opacity = 0.25;
       e.appendChild(inner); root.appendChild(e); out.push({ layer: l, el: e });
       // text that doesn't fit its box gets smaller (never bigger than set)
@@ -185,7 +265,16 @@
       fit: function () { for (var k = 0; k < fits.length; k++) shrink(fits[k]); },   // (once it's in the page)
       mute: function (on) { for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].mute(on); },
       hasLive: lives.length > 0 || bg.kind === 'live' || layers.some(function (x) { return x.kind === 'live' && !x.hidden; }),
-      destroy: function () { for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].destroy(); lives = []; ticks = []; }
+      hasTiles: tiles.length > 0,
+      // new values for the data tiles: { layerId: { v, list, stale, err, at } }
+      tiles: function (vals) { for (var k = 0; k < tiles.length; k++) { var h2 = tileHtml(tiles[k].layer, (vals || {})[tiles[k].layer.id], opts.editor); if (tiles[k].inner.innerHTML !== h2) { tiles[k].inner.innerHTML = h2; if (tiles[k].fit.e.isConnected) shrink(tiles[k].fit); } } },
+      destroy: function () {
+        for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].destroy();
+        for (k = 0; k < timers.length; k++) clearInterval(timers[k]);
+        // stop the pages (and anything they play) right away
+        var frs = root.querySelectorAll('iframe'); for (k = 0; k < frs.length; k++) frs[k].src = 'about:blank';
+        lives = []; ticks = []; timers = [];
+      }
     };
     return api;
   }
@@ -256,8 +345,47 @@
       L('text', 140, 380, 980, 320, { font: 'Montserrat', size: 104, weight: 800, valign: 'top', lineHeight: 105 }, { text: 'Scan to sign up\nfor emergency\nnotifications', anim: 'left', delay: 150 }),
       L('text', 140, 760, 980, 90, { font: 'Inter', size: 36, weight: 500, color: '#cbd5e1' }, { text: 'Point your phone’s camera at the code', anim: 'left', delay: 300 }),
       L('qr', 1240, 250, 540, 540, { bg: '#ffffff', radius: 36, padding: 36, boxShadow: true }, { text: 'https://example.org/alerts', dark: '#0b1220', light: '', anim: 'zoom', delay: 200 })] }); } },
+    // Situation-awareness views (office screens): web pages side by side, with an optional clock and status strip
+    { id: 'quad', name: 'Quad view (four pages)', strip: true, make: function (o) { var g = grid(o); return T({ bg: { kind: 'color', color: '#05070a' }, layers: [
+      web(g[0], 'Top left page'), web(g[1], 'Top right page'), web(g[2], 'Bottom left page'), web(g[3], 'Bottom right page')].concat(strip(o)) }); } },
+    { id: 'one-plus-three', name: 'One large + three small', strip: true, make: function (o) {
+      var top = o && o.strip ? STRIP : 0, h = H - top, sh = Math.floor(h / 3);
+      return T({ bg: { kind: 'color', color: '#05070a' }, layers: [
+        web({ x: 0, y: top, w: 1280, h: h }, 'Large page', { fit: 'zoom', zoom: 67 }),
+        web({ x: 1280, y: top, w: 640, h: sh }, 'Small page 1'), web({ x: 1280, y: top + sh, w: 640, h: sh }, 'Small page 2'),
+        web({ x: 1280, y: top + 2 * sh, w: 640, h: h - 2 * sh }, 'Small page 3')].concat(strip(o)) }); } },
+    { id: 'three-plus-live', name: 'Three pages + live video', strip: true, make: function (o) { var g = grid(o); return T({ bg: { kind: 'color', color: '#05070a' }, layers: [
+      web(g[0], 'Top left page'), web(g[1], 'Top right page'), web(g[2], 'Bottom left page'),
+      L('live', g[3].x, g[3].y, g[3].w, g[3].h, {}, { name: 'Live video' })].concat(strip(o)) }); } },
+    { id: 'status-numbers', name: 'Status numbers (data tiles)', strip: true, make: function (o) {
+      var top = o && o.strip ? STRIP : 0, pad = 24, tw = (W - pad * 5) / 4, th = 300, y2 = top + pad * 2 + th;
+      var tile = function (i, label, fmt2, more) { var m = { name: label, label: label, fmt: fmt2, path: '', source: '' }; for (var k in more) m[k] = more[k];
+        return L('tile', Math.round(pad + i * (tw + pad)), top + pad, Math.round(tw), th, { font: 'Inter', size: 130, weight: 800, bg: '#111827', radius: 20, padding: 32 }, m); };
+      return T({ bg: { kind: 'color', color: '#05070a' }, layers: [
+        tile(0, 'Active calls', 'number', { warn: 10, alarm: 20 }), tile(1, 'Calls today', 'number'),
+        tile(2, '911 answered ≤ 15 s', 'percent', { decimals: 1, warn: 95, alarm: 90, low: true }), tile(3, 'Average answer time', 'duration', { decimals: 1, warn: 10, alarm: 15 }),
+        web({ x: pad, y: y2, w: (W - pad * 3) / 2, h: H - y2 - pad }, 'Left page', { style: { radius: 16 } }),
+        web({ x: pad * 2 + (W - pad * 3) / 2, y: y2, w: (W - pad * 3) / 2, h: H - y2 - pad }, 'Right page', { style: { radius: 16 } })].concat(strip(o)) }); } },
     { id: 'blank', name: 'Blank', make: function () { return T({ bg: { kind: 'color', color: '#0b0d10' }, layers: [] }); } }
   ];
+  // the situation-awareness templates' parts
+  var STRIP = 64;
+  function grid(o) { var top = o && o.strip ? STRIP : 0, h1 = Math.floor((H - top) / 2); return [{ x: 0, y: top, w: 960, h: h1 }, { x: 960, y: top, w: 960, h: h1 }, { x: 0, y: top + h1, w: 960, h: H - top - h1 }, { x: 960, y: top + h1, w: 960, h: H - top - h1 }]; }
+  function web(r, name, more) {
+    // a 1920-wide page with the box's shape: it fills the box, no bars (the page lays itself out for that size)
+    var m = { name: name, url: '', fit: 'contain', pageW: 1920, pageH: Math.round(1920 * r.h / r.w), zoom: 100, reload: 0 }, st = (more && more.style) || {};
+    for (var k in more) if (k !== 'style') m[k] = more[k];
+    return L('web', Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h), st, m);
+  }
+  // A strip across the top: the center's name, the date and the time (drawn last, above the pages)
+  function strip(o) {
+    if (!o || !o.strip) return [];
+    return [L('shape', 0, 0, W, STRIP, { bg: '#0f172a' }, { name: 'Status strip' }),
+      L('shape', 0, STRIP - 4, W, 4, { bg: '#1d4ed8' }, { name: 'Status strip line' }),
+      L('text', 28, 0, 720, STRIP - 4, { font: 'Inter', size: 30, weight: 800, upper: true, spacing: 8 }, { name: 'Center name', text: 'Emergency Communications Center' }),
+      L('clock', 760, 0, 700, STRIP - 4, { font: 'Inter', size: 28, weight: 600, align: 'center', color: '#cbd5e1' }, { name: 'Date', format: 'date' }),
+      L('clock', 1520, 0, 372, STRIP - 4, { font: 'Inter', size: 34, weight: 800, align: 'right' }, { name: 'Time', format: 'ampm' })];
+  }
 
   window.SignageDesign = { W: W, H: H, FONTS: FONTS, KINDS: KINDS, render: render, fitInto: fitInto, templates: templates, newLayer: L, fmt: fmt, atMs: atMs };
 })();

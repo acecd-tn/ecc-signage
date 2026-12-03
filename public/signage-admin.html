@@ -73,7 +73,13 @@
   .alist div { padding: 0.3rem 0; border-bottom: 1px solid var(--line); color: var(--text); }
   .sv { display: inline-block; font-size: 0.75em; font-weight: 800; border-radius: 4px; padding: 0.05rem 0.4rem; margin-right: 0.4rem; color: #fff; }
   .sv-Extreme { background: #d1242f; } .sv-Severe { background: #e8650a; } .sv-Moderate { background: #f2c200; color: #1a1400; } .sv-Minor, .sv-Unknown { background: #2f81f7; }
-  @media (max-width: 700px) { .cal, .asrc { grid-template-columns: 1fr; } }
+  .dsrc { border: 1px solid var(--line); border-radius: 10px; padding: 0.7rem; margin-bottom: 0.7rem; display: grid; grid-template-columns: 1fr 2.6fr auto auto; gap: 0.5rem; align-items: center; }
+  .dsrc .more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.5rem; align-items: end; }
+  .dsrc .more label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82em; color: var(--muted); }
+  .dsrc [data-res] { grid-column: 1 / -1; font-size: 0.9em; }
+  .dsrc .paths { max-height: 14rem; overflow: auto; margin-top: 0.4rem; display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 1rem; font-size: 0.85em; }
+  .dsrc .paths code { overflow-wrap: anywhere; } .dsrc .paths span { color: var(--muted); overflow-wrap: anywhere; }
+  @media (max-width: 700px) { .cal, .asrc, .dsrc { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -108,6 +114,11 @@
     <p class="help">iCal addresses: in Google Calendar, a calendar’s Settings → “Secret address in iCal format”; Outlook / Microsoft 365: Settings → Calendar → Shared calendars → Publish a calendar → ICS link. Read every 15 minutes. The addresses stay on this computer; screens only get the events.</p>
     <div id="cals"></div>
     <button id="addCal">+ Add calendar</button>
+  </div>
+  <div class="card" id="dataCard"><h2>Data sources (for data tiles)</h2>
+    <p class="help">JSON addresses with headline numbers (active calls, call counts, answer times), shown by the Data tile layer of designed slides. This computer reads them, only while a screen shows a tile that uses them; screens only get the values the tiles pick out. Addresses and tokens stay here (data/), and a saved token is never shown again: leave the box empty to keep it.</p>
+    <div id="dsrcs"></div>
+    <button id="addDsrc">+ Add data source</button>
   </div>
   <div class="card" id="alertsCard"><h2>Emergency alerts (CAP)</h2>
     <p class="help">Weather warnings and other emergency alerts in the Common Alerting Protocol. Serious ones fill the screen; the rest run along the top. Screens check every 15 seconds; this computer reads the sources at the time below. Alerts cover everything on /signage, designed slides and live video included.</p>
@@ -183,7 +194,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const TYPE = { image: 'Picture', video: 'Video', web: 'Web page', text: 'Announcement', calendar: 'Calendar events', clock: 'Clock', live: 'Live video', countdown: 'Countdown', design: 'Designed slide' };
   const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-  let content = null, saved = '', media = [], open = {}, calErr = {};
+  let content = null, saved = '', media = [], open = {}, calErr = {}, dStatus = [];
 
   async function api(path, opts) {
     const r = await fetch('/api/signage/admin/' + path, opts);
@@ -226,14 +237,14 @@
     const j = await api('content');
     $('signOut').classList.remove('hidden');
     tool('settings').then(drawTool).catch(() => {});
-    content = j.content; media = j.media; calErr = j.calendarErrors || {}; saved = JSON.stringify(content);
+    content = j.content; media = j.media; calErr = j.calendarErrors || {}; dStatus = j.dataStatus || []; saved = JSON.stringify(content);
     $('app').classList.remove('hidden'); draw(); refreshAlerts();
   }
   function dirty() { $('savebar').classList.toggle('hidden', JSON.stringify(content) === saved); }
   $('discard').onclick = () => { content = JSON.parse(saved); draw(); };
   $('save').onclick = async () => {
     $('save').disabled = true;
-    try { const j = await api('content', { method: 'POST', headers: H, body: JSON.stringify(content) }); content = j.content; saved = JSON.stringify(content); $('saveMsg').textContent = 'Saved'; draw(); setTimeout(refreshAlerts, 3000); }
+    try { const j = await api('content', { method: 'POST', headers: H, body: JSON.stringify(content) }); content = j.content; saved = JSON.stringify(content); $('saveMsg').textContent = 'Saved'; draw(); setTimeout(refreshAlerts, 3000); api('data-status').then(d => { dStatus = d.sources || []; drawSources(); }).catch(() => {}); }
     catch (e) { $('saveMsg').textContent = '✗ ' + e.message; }
     finally { $('save').disabled = false; }
   };
@@ -315,6 +326,8 @@
   async function openDesigner(s) {
     await previewData();
     Designer.open(s.design, { title: s.title || 'Designed slide', media, data: preview,
+      sources: (content.dataSources || []).map(x => ({ id: x.id, name: x.name })),
+      tilePreview: layers => api('data-preview', { method: 'POST', headers: H, body: JSON.stringify({ layers }) }).then(j => j.tiles),
       onDone: d => { s.design = d; draw(); } });
   }
   $('slides').addEventListener('click', e => {
@@ -412,6 +425,43 @@
     }
   });
   $('addCal').onclick = () => { content.calendars.push({ name: '', url: '', color: '#4ea1ff' }); draw(); };
+
+  // ---- data sources (data tiles)
+  function drawSources() {
+    const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+    $('dsrcs').innerHTML = (content.dataSources || []).map((x, i) => {
+      const st = dStatus.find(s => s.id === x.id) || {};
+      return `<div class="dsrc" data-d="${i}"><input data-dk="name" value="${esc(x.name)}" placeholder="Name, e.g. Website live calls">
+      <input data-dk="url" value="${esc(x.url)}" placeholder="https://…/api/live (JSON)"><button data-test>Test</button><button class="icon" data-deld title="Remove">✕</button>
+      <div class="more"><label>Read every (seconds)<input type="number" min="5" max="3600" data-dk="pollSeconds" value="${esc(x.pollSeconds || 60)}"></label>
+        <label>Stale after (minutes)<input type="number" min="1" max="1440" data-dk="staleMinutes" value="${esc(x.staleMinutes || 10)}"></label>
+        <label>Its own time stamp (path, optional)<input data-dk="updatedPath" value="${esc(x.updatedPath || '')}" placeholder="e.g. updated"></label>
+        <label>Token header<input data-dk="header" value="${esc(x.header || 'Authorization')}" placeholder="Authorization"></label>
+        <label>Token (optional)<input type="password" autocomplete="new-password" data-dk="token" value="${esc(x.token || '')}" placeholder="${x.hasToken ? '•••••• saved (type to replace)' : 'none'}"></label>
+        ${x.hasToken ? `<label class="row" style="flex-direction:row;align-items:center"><input type="checkbox" data-clrtok ${x.clearToken ? 'checked' : ''} style="width:auto"> Remove the saved token</label>` : ''}</div>
+      <div class="muted" data-res>${x.id ? `Tiles use it as <code>${esc(x.id)}</code>` + (st.okAt ? ` · last read ${ago(st.okAt)}` : '') + (st.err ? ` · <span class="bad">✗ ${esc(st.err)}</span>` : '') + (st.watched ? ' · on a screen now' : ' · not on any screen (not being read)') : 'New: save to use it in tiles'}</div></div>`;
+    }).join('') || '<p class="muted">No data sources yet.</p>';
+  }
+  $('dsrcs').addEventListener('input', e => {
+    const el = e.target.closest('[data-d]'), k = e.target.dataset.dk; if (!el || !k) return;
+    const x = content.dataSources[+el.dataset.d];
+    x[k] = e.target.type === 'number' ? Number(e.target.value) : e.target.value; dirty();
+  });
+  $('dsrcs').addEventListener('change', e => { const el = e.target.closest('[data-d]'); if (el && e.target.matches('[data-clrtok]')) { content.dataSources[+el.dataset.d].clearToken = e.target.checked; dirty(); } });
+  $('dsrcs').addEventListener('click', async e => {
+    const el = e.target.closest('[data-d]'); if (!el) return;
+    const i = +el.dataset.d, x = content.dataSources[i];
+    if (e.target.closest('[data-deld]')) { if (confirm('Remove this data source? Tiles that use it will show “no data”.')) { content.dataSources.splice(i, 1); draw(); } return; }
+    if (e.target.closest('[data-test]')) {
+      const out = el.querySelector('[data-res]'); out.textContent = 'Checking…';
+      try {
+        const j = await api('test-data-source', { method: 'POST', headers: H, body: JSON.stringify({ source: x }) });
+        out.innerHTML = `<span class="${j.ok ? 'ok' : 'bad'}">${j.ok ? '✓' : '✗'} ${esc(j.message)}</span>` +
+          (j.paths && j.paths.length ? '<div class="paths">' + j.paths.map(p => `<code>${esc(p.path)}</code><span>${esc(p.value)}</span>`).join('') + '</div>' : '');
+      } catch (er) { out.innerHTML = `<span class="bad">✗ ${esc(er.message)}</span>`; }
+    }
+  });
+  $('addDsrc').onclick = () => { content.dataSources = content.dataSources || []; content.dataSources.push({ name: '', url: '', pollSeconds: 60, staleMinutes: 10, header: 'Authorization', token: '', updatedPath: '' }); draw(); };
 
   // ---- emergency alerts (CAP)
   let aStatus = [];
@@ -584,7 +634,7 @@
     const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
   }));
 
-  function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawAlerts(); drawLive(); drawDisplay(); dirty(); }
+  function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawSources(); drawAlerts(); drawLive(); drawDisplay(); dirty(); }
   load().catch(() => {});
 })();
 </script>

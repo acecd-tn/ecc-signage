@@ -64,16 +64,19 @@
     css();
     var m = document.createElement('div'); m.className = 'dze-tpl';
     m.innerHTML = '<div class="pane"><div class="row" style="display:flex;align-items:center;gap:.5rem"><h2 style="margin:0;flex:1;font-size:1.1rem">Start a designed slide from…</h2><button data-x>Cancel</button></div>' +
-      '<p class="help" style="margin:.3rem 0 0">Pick a layout; then change its words, pictures, colors and layers in the designer. Everything can be moved.</p><div class="grid"></div></div>';
-    var grid = $('.grid', m), apis = [];
+      '<p class="help" style="margin:.3rem 0 0">Pick a layout; then change its words, pictures, colors and layers in the designer. Everything can be moved.</p>' +
+      '<label class="row" style="display:flex;gap:.4rem;align-items:center;margin-top:.5rem;font-size:.9rem"><input type="checkbox" data-strip checked style="width:auto"> Office views: add a clock and status strip across the top</label><div class="grid"></div></div>';
+    var grid = $('.grid', m), apis = [], strip = $('[data-strip]', m);
+    var opt = function () { return { strip: strip.checked }; };
     SD().templates.forEach(function (t) {
       var c = document.createElement('div'); c.className = 't';
       c.innerHTML = '<div class="th"></div><div class="nm">' + esc(t.name) + '</div>';
-      c.onclick = function () { close(); onPick(t.make(), t); };
+      c.onclick = function () { close(); onPick(t.make(opt()), t); };
       grid.appendChild(c);
     });
     document.body.appendChild(m);
-    [].forEach.call(m.querySelectorAll('.t'), function (c, i) { apis.push(thumb($('.th', c), SD().templates[i].make())); });
+    function thumbs() { apis.forEach(function (a) { a.destroy(); }); apis = []; [].forEach.call(m.querySelectorAll('.t'), function (c, i) { apis.push(thumb($('.th', c), SD().templates[i].make(opt()))); }); }
+    thumbs(); strip.onchange = thumbs;
     function close() { apis.forEach(function (a) { a.destroy(); }); m.remove(); document.removeEventListener('keydown', key); }
     function key(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', key);
@@ -89,8 +92,19 @@
     image: { w: 800, h: 450, style: { radius: 16 } }, video: { w: 800, h: 450, style: { radius: 16 } }, live: { w: 960, h: 540, style: { radius: 16 } },
     events: { w: 1200, h: 620, count: 5, style: { size: 52, valign: 'top' } },
     shape: { w: 700, h: 320, style: { bg: '#000000', bgOpacity: 55, radius: 24 } },
-    qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } }
+    qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } },
+    web: { w: 960, h: 540, url: '', fit: 'contain', pageW: 1920, pageH: 1080, zoom: 100, reload: 0, style: {} },
+    tile: { w: 440, h: 300, label: 'Active calls', fmt: 'number', path: '', source: '', style: { size: 130, weight: 800, bg: '#111827', radius: 20, padding: 32 } }
   };
+  // A web page's address the server keeps (the same check as signage.js): https or http, no sign-in details in it
+  function pageUrlProblem(u) {
+    u = String(u || '').trim(); if (!u) return '';
+    var m = /^(https?):\/\/([^\/?#]*)([^#]*)/i.exec(u);
+    if (!m) return 'Use an address that starts with https:// or http://';
+    if (m[2].indexOf('@') >= 0) return 'Take the user name and password out of the address: screens would see them. Use a page that needs no sign-in, or its display/kiosk link.';
+    if (/[?&](token|access_?token|auth_?token|api_?key|apikey|secret|client_?secret|password|passwd|pwd)=/i.test(m[3])) return 'This address carries a secret (token, key or password): every screen would get it. Use a page that needs no sign-in, or a data source (its token stays on the server).';
+    return '';
+  }
 
   function open(design, opts) {
     css(); opts = opts || {};
@@ -98,7 +112,14 @@
     d.bg = d.bg || { kind: 'color', color: '#0b0d10' }; d.layers = d.layers || [];
     d.layers.forEach(function (l, i) { if (!l.id) l.id = 'l' + Date.now().toString(36) + i; l.style = l.style || {}; });
     var start = JSON.stringify(d), sel = null, api = null, undo = [], redo = [], lastPush = 0, lastKey = '', playing = null;
-    var data = opts.data || {}, mediaList = opts.media || [];
+    var data = opts.data || {}, mediaList = opts.media || [], sources = opts.sources || [], tileVals = {}, tileTimer = null;
+    // data tiles: the real values, from the server (the same as the screens get), now and every 15 s
+    function refreshTiles() {
+      var tl = d.layers.filter(function (x) { return x.kind === 'tile'; });
+      if (!opts.tilePreview || !tl.length) return;
+      opts.tilePreview(tl).then(function (v) { tileVals = v || {}; if (api && api.tiles) api.tiles(tileVals); }, function () {});
+    }
+    var tileIv = setInterval(refreshTiles, 15e3);
 
     var m = document.createElement('div'); m.className = 'dze';
     m.innerHTML = '<div class="dze-top"><h2>' + esc(opts.title || 'Designed slide') + '</h2><span class="muted" style="font-size:.85rem">Add:</span><div class="dze-add"></div><span class="sp"></span>' +
@@ -117,7 +138,7 @@
     function draw() {
       if (api) api.destroy();
       stage.innerHTML = '';
-      api = SD().render(d, playing ? { data: data } : { editor: true, data: data });   // (countdowns: this computer's clock)
+      api = SD().render(d, playing ? { data: data, tiles: tileVals } : { editor: true, data: data, tiles: tileVals });   // (countdowns: this computer's clock)
       SD().fitInto(api, stage);
       stage.appendChild(over); syncOver(); drawOver();
     }
@@ -204,7 +225,8 @@
     function addLayer(kind) {
       push();
       var n = NEW[kind] || {}, l = SD().newLayer(kind, Math.round((W - n.w) / 2), Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
-      ['text', 'at', 'format', 'count'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      ['text', 'at', 'format', 'count', 'url', 'fit', 'pageW', 'pageH', 'zoom', 'reload', 'label', 'fmt', 'path', 'source'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      if (kind === 'tile' && !l.source && sources.length) l.source = sources[0].id;
       if (kind === 'qr') l.light = '';   // (on the white box)
       if ((kind === 'image' || kind === 'video') && !l.media) { var first = mediaList.filter(function (x) { return x.type === (kind === 'image' ? 'image' : 'video'); })[0]; if (first) l.media = first.name; }
       d.layers.push(l); sel = l.id; draw(); panel();
@@ -262,8 +284,30 @@
           f('Code color', color('l.dark')) + f('Background (✕ = see-through)', color('l.light', true)) +
           '<p class="muted w" style="font-size:.8rem;margin:0">Dark on light scans best. Keep it at least about 300 px on a TV for phones across a room.</p>';
         if (k === 'events') h += f('How many', input('l.count', 'number', ' min="1" max="12"')) + chk('l.groupDays', 'Group by day');
+        if (k === 'web') {
+          var pr = pageUrlProblem(l.url);
+          h += f('Page address', input('l.url', 'url', ' placeholder="https://…"'), true) +
+            (pr ? '<p class="w" style="font-size:.8rem;margin:0;color:#f87171">' + esc(pr) + '</p>' : '') +
+            f('Size', select2('l.fit', [['contain', 'Page of a set size, scaled to fit'], ['cover', 'Page of a set size, filling the box'], ['zoom', 'The box’s size, zoomed']]), true) +
+            (l.fit === 'zoom' ? f('Zoom (%)', input('l.zoom', 'number', ' min="10" max="400" step="5"'), true)
+              : f('Page width', input('l.pageW', 'number', ' min="320" max="3840"')) + f('Page height', input('l.pageH', 'number', ' min="240" max="2160"'))) +
+            f('Reload every (minutes, 0 = never)', input('l.reload', 'number', ' min="0" max="1440"'), true) +
+            '<p class="muted w" style="font-size:.8rem;margin:0">The page loads on the screens (here it’s a placeholder). A full-size dashboard as a quarter tile: 1920 × 1080, scaled to fit. Some sites refuse to be shown inside another page (X-Frame-Options or frame-ancestors): they stay blank.</p>';
+        }
+        if (k === 'tile') {
+          h += f('Label', input('l.label'), true) +
+            f('Data source', select2('l.source', [['', sources.length ? '— choose —' : '— add one under Data sources —']].concat(sources.map(function (x) { return [x.id, x.name || x.id]; }))), true) +
+            f('Value (path in the JSON)', input('l.path', 'text', ' placeholder="e.g. active.law or months.-1.calls911"'), true) +
+            f('Shown as', select2('l.fmt', [['number', 'Number'], ['duration', 'Duration (seconds)'], ['percent', 'Percent (0–100)'], ['fraction', 'Percent (0–1)'], ['text', 'Text']])) +
+            f('Decimals', input('l.decimals', 'number', ' min="0" max="3"')) + f('Unit after it', input('l.unit', 'text', ' placeholder="e.g. calls"'), true) +
+            f('Amber at', input('l.warn', 'number', ' step="any"')) + f('Red at', input('l.alarm', 'number', ' step="any"')) +
+            chk('l.low', 'Lower is worse (e.g. % answered in time)') +
+            f('List (optional: path to a list)', input('l.listPath', 'text', ' placeholder="e.g. calls.lines"'), true) +
+            (l.listPath ? f('Columns (fields, comma-separated)', input('l.listFields', 'text', ' placeholder="e.g. time, type, address"'), true) + f('Rows (at most)', input('l.count', 'number', ' min="1" max="12"')) : '') +
+            '<p class="muted w" style="font-size:.8rem;margin:0">The test button under Data sources lists the paths. Paths: dots between names, numbers for list items (-1 = the last). “Stale” shows when the source hasn’t updated in its set time.</p>';
+        }
         h += '</div>';
-        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr') {
+        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr' && k !== 'web') {
           h += '<h3>Text style</h3><div class="dze-g">' + f('Font', select2('l.style.font', Object.keys(SD().FONTS).map(function (n) { return [n, n]; })), true) +
             f('Size', input('l.style.size', 'number', ' min="8" max="600"')) + f('Weight', select2('l.style.weight', [[300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']])) +
             f('Color', color('l.style.color')) + f('Line height (%)', input('l.style.lineHeight', 'number', ' min="70" max="250"')) +
@@ -272,7 +316,7 @@
         }
         h += '<h3>Box</h3><div class="dze-g">' + f('Background', color('l.style.bg', true)) + f('Opacity (%)', input('l.style.bgOpacity', 'number', ' min="0" max="100"')) +
           (st.bg ? f('Fade to', color('l.style.bg2', true)) + f('Angle (°)', input('l.style.angle', 'number', ' min="0" max="360"')) : '') +
-          f('Rounded corners', input('l.style.radius', 'number', ' min="0" max="1000"')) + (k === 'image' || k === 'video' || k === 'live' ? '<span></span>' : f('Padding', input('l.style.padding', 'number', ' min="0" max="400"'))) +
+          f('Rounded corners', input('l.style.radius', 'number', ' min="0" max="1000"')) + (k === 'image' || k === 'video' || k === 'live' || k === 'web' ? '<span></span>' : f('Padding', input('l.style.padding', 'number', ' min="0" max="400"'))) +
           f('Border', input('l.style.border', 'number', ' min="0" max="40"')) + f('Border color', color('l.style.borderColor')) +
           f('Frosted glass (blur)', input('l.style.blur', 'number', ' min="0" max="40"')) + f('Layer opacity (%)', input('l.style.opacity', 'number', ' min="0" max="100"')) +
           chk('l.style.boxShadow', 'Drop shadow') + '</div>';
@@ -282,7 +326,8 @@
           '<div class="w" style="display:flex;gap:.3rem;flex-wrap:wrap"><button type="button" data-al="cx">Center ↔</button><button type="button" data-al="cy">Center ↕</button><button type="button" data-al="full">Fill the canvas</button></div></div>';
       }
       h += '<h3>Layers (top first)</h3><div class="dze-layers">' + d.layers.slice().reverse().map(function (x) {
-        var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.at ? x.at.replace('T', ' ') : 'no date set') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') : '';
+        var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.at ? x.at.replace('T', ' ') : 'no date set') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') :
+          x.kind === 'web' ? (x.name || '') + (x.url ? ' · ' + x.url.replace(/^https?:\/\//, '').split(/[\/?#]/)[0] : ' · no address') : x.kind === 'tile' ? (x.label || x.path || '') : x.name || '';
         return '<div class="dze-lr' + (x.id === sel ? ' on' : '') + (x.hidden ? ' off' : '') + '" data-l="' + esc(x.id) + '"><span class="k">' + esc(SD().KINDS[x.kind]) + '</span><span class="n">' + esc(nm) + '</span>' +
           '<button type="button" data-act="hide" title="' + (x.hidden ? 'Show' : 'Hide') + '">' + (x.hidden ? '◌' : '●') + '</button><button type="button" data-act="up" title="Bring forward">↑</button>' +
           '<button type="button" data-act="down" title="Send backward">↓</button><button type="button" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button type="button" data-act="del" title="Delete (Del)">✕</button></div>';
@@ -298,9 +343,12 @@
       if (t.tagName === 'SELECT' && /^\d+$/.test(v)) v = Number(v);
       push(p); set(p, v);
       if (t.type === 'color' && t.style.opacity) t.style.opacity = '';
+      if (/^l\.(source|path|listPath|listFields|count)$/.test(p)) { clearTimeout(tileTimer); tileTimer = setTimeout(refreshTiles, 600); }
       draw();
       if (t.tagName === 'SELECT' || t.type === 'checkbox') panel();
     });
+    // typed boxes that change what the panel shows (an address's warning, a tile's list options): once done typing
+    side.addEventListener('change', function (e) { var p = e.target.getAttribute('data-p'); if (p === 'l.url' || p === 'l.listPath') panel(); });
     side.addEventListener('click', function (e) {
       var s = e.target.closest('[data-seg]'); if (s) { push(); set(s.getAttribute('data-seg'), s.getAttribute('data-v')); draw(); panel(); return; }
       var c = e.target.closest('[data-clear]'); if (c) { push(); set(c.getAttribute('data-clear'), ''); draw(); panel(); return; }
@@ -335,11 +383,11 @@
     $('[data-play]', m).onclick = function () {
       clearTimeout(playing); playing = setTimeout(function () { playing = null; draw(); }, 6000); draw();
     };
-    function close() { clearTimeout(playing); if (api) api.destroy(); if (ro) ro.disconnect(); clearInterval(tk); document.removeEventListener('keydown', key); m.remove(); document.body.style.overflow = ''; }
+    function close() { clearTimeout(playing); clearInterval(tileIv); clearTimeout(tileTimer); if (api) api.destroy(); if (ro) ro.disconnect(); clearInterval(tk); document.removeEventListener('keydown', key); m.remove(); document.body.style.overflow = ''; }
     $('[data-cancel]', m).onclick = function () { if (JSON.stringify(d) !== start && !confirm('Leave the designer without keeping the changes?')) return; close(); };
     $('[data-done]', m).onclick = function () { var out = clone(d); close(); if (opts.onDone) opts.onDone(out); };
     var tk = setInterval(function () { if (api) api.tick(); }, 1000);
-    draw(); panel();
+    draw(); panel(); refreshTiles();
     return { close: close };
   }
 

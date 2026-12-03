@@ -8,6 +8,8 @@
  *   only while alerts are on with a source added, ffmpeg only while a screen shows the live video.
  * - Calendar feeds are iCal addresses (Google Calendar's "secret address in iCal format", Outlook / Microsoft 365's
  *   published ICS link...). They stay on the server; screens only get the events.
+ * - Data tiles (datasrc.js): JSON data sources read only while a screen shows a tile; addresses and tokens stay on the
+ *   server, screens only get the values the tiles pick out.
  * - Emergency alerts (cap.js) are read from feeds, or pushed by an alerting platform to
  *   /api/signage/cap-webhook/<secret>: the only signage address worth opening to the internet (see README).
  */
@@ -17,13 +19,31 @@ const path = require('path');
 const crypto = require('crypto');
 const { createCap } = require('./cap');
 const { createLive, URL_OK } = require('./live');
+const { createData } = require('./datasrc');
 
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
                     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
 const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'clock', 'live', 'countdown', 'design'];
 // Designed slides (public/design.js): a 1920x1080 canvas with a background and layers
-const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'shape', 'qr'];
+const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'shape', 'qr', 'web', 'tile'];
+// A web page's address (web page slides and layers, which screens load): http(s) only, never with a user name or
+// password in it, nor a query parameter that looks like a secret (use a data source's token for that instead)
+const SECRET_PARAM = /^(token|access_?token|auth_?token|api_?key|apikey|secret|client_?secret|password|passwd|pwd)$/i;
+function pageUrl(v) {
+  const t = String(v == null ? '' : v).trim().slice(0, 2000);
+  let u; try { u = new URL(t); } catch { return ''; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return '';
+  for (const k of u.searchParams.keys()) if (SECRET_PARAM.test(k)) return '';
+  return t;
+}
+// A data source's address: http(s), no user name or password (the token goes in a header instead)
+function sourceUrl(v) {
+  const t = String(v == null ? '' : v).trim().slice(0, 2000);
+  let u; try { u = new URL(t); } catch { return ''; }
+  return /^https?:$/.test(u.protocol) && !u.username && !u.password ? t : '';
+}
+const numOrNull = (v, lo, hi) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Math.max(lo, Math.min(hi, Number(v))));
 const FONTS = ['Inter', 'Montserrat', 'Oswald', 'Playfair Display', 'System'];
 const hex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : '');
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : d; };
@@ -40,7 +60,14 @@ function cleanDesign(s) {
       return { id: txt(l.id || 'l' + i, 20).replace(/[^\w-]/g, ''), kind: l.kind, hidden: l.hidden === true, name: txt(l.name, 60),
         x: num(l.x, -1920, 3840, 0), y: num(l.y, -1080, 2160, 0), w: num(l.w, 8, 3840, 400), h: num(l.h, 8, 2160, 200),
         text: txt(l.text, 2000), at: dateTime(l.at), after: txt(l.after, 120), format: ['ampm', 'time', 'date', 'datetime'].includes(l.format) ? l.format : 'ampm',
-        media: path.basename(txt(l.media, 200)), fit: l.kind === 'text' ? l.fit !== false : l.fit === 'contain' ? 'contain' : 'cover', sound: l.sound === true,
+        media: path.basename(txt(l.media, 200)), sound: l.sound === true,
+        fit: l.kind === 'text' ? l.fit !== false : l.kind === 'web' ? (['zoom', 'contain', 'cover'].includes(l.fit) ? l.fit : 'zoom') : l.fit === 'contain' ? 'contain' : 'cover',
+        ...(l.kind === 'web' ? { url: pageUrl(l.url), reload: num(l.reload, 0, 1440, 0), zoom: num(l.zoom, 10, 400, 100),   // fit: zoom (zoom %), contain/cover (the page at pageW x pageH, scaled)
+          pageW: num(l.pageW, 320, 3840, 1920), pageH: num(l.pageH, 240, 2160, 1080) } : {}),
+        ...(l.kind === 'tile' ? { source: txt(l.source, 40).replace(/[^a-z0-9-]/g, ''), path: txt(l.path, 200).trim(), label: txt(l.label, 120),
+          fmt: ['number', 'duration', 'percent', 'fraction', 'text'].includes(l.fmt) ? l.fmt : 'number', decimals: num(l.decimals, 0, 3, 0), unit: txt(l.unit, 20),
+          warn: numOrNull(l.warn, -1e12, 1e12), alarm: numOrNull(l.alarm, -1e12, 1e12), low: l.low === true,   // low: lower is worse
+          listPath: txt(l.listPath, 200).trim(), listFields: txt(l.listFields, 200) } : {}),
         count: num(l.count, 1, 12, 4), groupDays: l.groupDays !== false,
         dark: hex(l.dark) || '#000000', light: l.light === '' ? '' : hex(l.light) || '#ffffff',   // (QR code; light '' = see-through)
         anim: ['none', 'fade', 'rise', 'zoom', 'left'].includes(l.anim) ? l.anim : 'none', delay: num(l.delay, 0, 5000, 0),
@@ -186,7 +213,7 @@ function createSignage(ctx) {
     countdown: { enabled: false, at: '', label: 'Starts in', within: 60, corner: 'tr' } });
   const blankLive = () => ({ source: 'off', video: '', audio: '', url: '', quality: '720' });
   const blank = () => ({ display: blankDisplay(),
-                         calendars: [], slides: [], playlists: [], alerts: blankAlerts(), live: blankLive() });
+                         calendars: [], dataSources: [], slides: [], playlists: [], alerts: blankAlerts(), live: blankLive() });
   const blankAlerts = () => ({ enabled: false, sources: [], minSeverity: 'Moderate', takeover: 'now', always: '', ignore: '', pollSeconds: 60, publicBase: '' });
   let content = blank();
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); content = { ...blank(), ...c, alerts: { ...blankAlerts(), ...(c.alerts || {}) }, live: { ...blankLive(), ...(c.live || {}) },
@@ -199,6 +226,8 @@ function createSignage(ctx) {
   // Live video (live.js): ffmpeg only while a screen shows it
   const live = createLive({ config: () => content.live, ffmpegPath: () => (ctx.ffmpegPath && ctx.ffmpegPath()) || 'ffmpeg', log: ctx.log });
   let events = [], eventsAt = 0, eventsErr = {};
+  // Data sources for data tiles (datasrc.js): read only while a screen shows a tile
+  const data = createData({ sources: () => content.dataSources || [], fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log });
 
   function save(next) {
     fs.mkdirSync(dir, { recursive: true });
@@ -234,12 +263,13 @@ function createSignage(ctx) {
         url: URL_OK.test(String(l.url || '').trim()) ? clip(l.url, 2000).trim() : '', quality: ['480', '720', '1080'].includes(String(l.quality)) ? String(l.quality) : '720' }))(c.live || {}),
       calendars: (Array.isArray(c.calendars) ? c.calendars : []).slice(0, 12).map(x => ({ name: clip(x.name, 60), url: clip(x.url, 2000).trim(), color: clip(x.color, 20) }))
         .filter(x => /^(https?|webcal):\/\//i.test(x.url)),
+      dataSources: cleanSources(c.dataSources),
       alerts: cleanAlerts(c.alerts || {}),
       playlists,
       slides: (Array.isArray(c.slides) ? c.slides : []).slice(0, 200).map((s, i) => ({
         id: clip(s.id || ('s' + Date.now().toString(36) + i), 40).replace(/[^\w-]/g, ''),
         type: TYPES.includes(s.type) ? s.type : 'text', title: clip(s.title, 120), enabled: s.enabled !== false,
-        media: path.basename(clip(s.media, 200)), url: clip(s.url, 2000).trim(), fit: s.fit === 'contain' ? 'contain' : 'cover',
+        media: path.basename(clip(s.media, 200)), url: s.type === 'web' ? pageUrl(s.url) : clip(s.url, 2000).trim(), fit: s.fit === 'contain' ? 'contain' : 'cover',
         seconds: s.seconds === '' || s.seconds == null ? null : Math.max(3, Math.min(3600, Number(s.seconds) || 10)),
         heading: clip(s.heading, 200), body: clip(s.body, 2000), bg: clip(s.bg, 30), color: clip(s.color, 30),
         days: (Array.isArray(s.days) ? s.days : []).map(Number).filter(x => x >= 0 && x <= 6),
@@ -249,6 +279,32 @@ function createSignage(ctx) {
         ...(s.type === 'design' ? { design: cleanDesign(s.design || {}), bar: s.bar === true } : {}),
       })),
     };
+  }
+  // Data sources: an address, how often to read it, an optional header token (kept here, never sent to screens)
+  function cleanSources(list) {
+    const out = [], ids = new Set();
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 12)) {
+      if (!x) continue;
+      const url = sourceUrl(x.url); if (!url) continue;
+      const name = clip(x.name, 60).trim();
+      let id = clip(x.id || name || 'source', 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'source', base = id, n = 2;
+      while (ids.has(id)) id = base + '-' + n++;
+      ids.add(id);
+      out.push({ id, name, url, pollSeconds: num(x.pollSeconds, 5, 3600, 60), staleMinutes: num(x.staleMinutes, 1, 1440, 10),
+        header: /^[A-Za-z0-9-]{1,60}$/.test(String(x.header || '')) ? String(x.header) : 'Authorization',
+        token: clip(x.token, 2000).replace(/[\r\n]/g, '').trim(), updatedPath: clip(x.updatedPath, 200).trim() });
+    }
+    return out;
+  }
+  // The content area never gets a token back, only whether there is one; saving with the token box empty keeps it
+  const forAdmin = c => ({ ...c, dataSources: (c.dataSources || []).map(({ token, ...s }) => ({ ...s, token: '', hasToken: !!token })) });
+  function keepTokens(incoming) {
+    for (const x of (Array.isArray(incoming && incoming.dataSources) ? incoming.dataSources : [])) {
+      if (!x || x.token || x.clearToken === true) continue;
+      const old = (content.dataSources || []).find(o => o.id === x.id);
+      if (old && old.token) x.token = old.token;
+    }
+    return incoming;
   }
   function cleanAlerts(a) {
     const SEVS = ['Extreme', 'Severe', 'Moderate', 'Minor', 'Unknown'];
@@ -361,6 +417,13 @@ function createSignage(ctx) {
         slides: content.slides.filter(s => forScreen(s) && onNow(s)).map(({ url, ...s }) => ({ ...s, url: s.type === 'web' ? url : '' })),
         events: events.filter(e => e.end >= now && e.start <= now + d.eventDays * 86400e3).slice(0, 60) }), true;
     }
+    // Data tiles: the values for one designed slide's tiles, asked for every 15 s while it's on screen. Only that slide's
+    // tiles, only the values they pick out: no addresses, tokens or whole JSON.
+    if (p === '/api/signage/data') {
+      const s = content.slides.find(x => x.id === String(url.searchParams.get('slide') || '') && x.type === 'design' && x.enabled);
+      const tiles = s ? s.design.layers.filter(l => l.kind === 'tile' && !l.hidden) : [];
+      return json(res, 200, { now: Date.now(), tiles: tiles.length ? await data.values(tiles) : {} }), true;
+    }
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
     if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens() }), true;
     // Live video, for screens
@@ -404,7 +467,20 @@ function createSignage(ctx) {
     if (req.method !== 'GET' && req.headers['x-signage-admin'] !== '1') return json(res, 403, { error: 'Missing header' }), true;
     const route = p.slice('/api/signage/admin/'.length);
     try {
-      if (route === 'content' && req.method === 'GET') return json(res, 200, { content, media: mediaList(), calendarErrors: eventsErr }), true;
+      if (route === 'content' && req.method === 'GET') return json(res, 200, { content: forAdmin(content), media: mediaList(), calendarErrors: eventsErr, dataStatus: data.status() }), true;
+      if (route === 'data-status' && req.method === 'GET') return json(res, 200, { sources: data.status() }), true;
+      // the designer's preview of tiles (the same values a screen gets)
+      if (route === 'data-preview' && req.method === 'POST') {
+        const b = await readBody(req, 200000);
+        const tiles = cleanDesign({ layers: Array.isArray(b.layers) ? b.layers : [] }).layers.filter(l => l.kind === 'tile');
+        return json(res, 200, { now: Date.now(), tiles: tiles.length ? await data.values(tiles) : {} }), true;
+      }
+      if (route === 'test-data-source' && req.method === 'POST') {
+        const b = (await readBody(req, 8000)).source || {}, old = (content.dataSources || []).find(o => o.id === b.id);
+        const src = cleanSources([{ ...b, token: b.token || (b.clearToken ? '' : old ? old.token : '') }])[0];
+        if (!src) return json(res, 200, { ok: false, message: 'Enter the JSON address (https://… or http://…), without a user name or password in it' }), true;
+        return json(res, 200, await data.test(src)), true;
+      }
       if (route === 'live-status' && req.method === 'GET') return json(res, 200, live.status()), true;
       if (route === 'live-frame' && req.method === 'GET') return json(res, 200, await live.frame()), true;
       if (route === 'live-devices' && req.method === 'GET') return json(res, 200, await live.devices()), true;
@@ -422,10 +498,10 @@ function createSignage(ctx) {
         return json(res, 200, { ok: !!src }), true;
       }
       if (route === 'content' && req.method === 'POST') {
-        const next = clean(await readBody(req, 2e6));
+        const next = clean(keepTokens(await readBody(req, 2e6)));
         save(next); refreshEvents(true).catch(() => {}); cap.poll(true).catch(() => {});
         ctx.log(`Signage: content saved (${next.slides.length} slide${next.slides.length === 1 ? '' : 's'}, ${next.calendars.length} calendar${next.calendars.length === 1 ? '' : 's'})`);
-        return json(res, 200, { ok: true, content: next }), true;
+        return json(res, 200, { ok: true, content: forAdmin(next) }), true;
       }
       if (route === 'upload' && req.method === 'POST') {
         const name = path.basename(String(url.searchParams.get('name') || '')).replace(/[^\w.\- ]/g, '_').slice(0, 120);
@@ -467,7 +543,7 @@ function createSignage(ctx) {
       return json(res, 404, { error: 'Not found' }), true;
     } catch (e) { return json(res, 400, { error: e.message }), true; }
   }
-  return { handle, stop: () => live.stop('the tool is closing'), _test: { parseIcs, eventsBetween, onNow, clean } };
+  return { handle, stop: () => { data.stop(); live.stop('the tool is closing'); }, _test: { parseIcs, eventsBetween, onNow, clean } };
 }
 
 
