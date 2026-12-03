@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'signage-test-'));
-let failed = 0, passed = 0, child = null, cookie = '';
+let failed = 0, passed = 0, child = null, cookie = '', stand = null;
 const HAVE_FFMPEG = (() => { try { require('child_process').execFileSync('ffmpeg', ['-hide_banner', '-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const ok = (c, m) => { if (c) passed++; else { failed++; console.log('FAIL ' + m); } };
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -22,10 +22,26 @@ async function main() {
   ok(pickMode(['Error opening input files: Input/output error']) === null, 'no mode list: nothing to pick');
   ok(JSON.stringify(pickMode(['Supported modes:', '  1552x1552@[1.000000 30.000000]fps', '  1920x1080@[1.000000 30.000000]fps', '  1280x720@[1.000000 30.000000]fps', '  1080x1920@[1.000000 30.000000]fps'])) === '{"size":"1920x1080","rate":"30"}', 'newer Mac camera: 1080p, not the square Center Stage mode');
   ok(/Privacy & Security/.test(explain(['Cannot use FaceTime HD Camera (not authorized)'])), 'camera permission explained');
+  // ---- a stand-in for the other projects: JSON with headline numbers, and web pages to frame
+  const hits = {}, seen = [];
+  let liveJson = { updated: new Date().toISOString(), active: { law: 7, fire: 2, ems: 4 }, today: { law: 61 },
+    calls: { lines: [{ time: '10:42', type: 'Medical', address: '100 Main St', secret: 'x' }, { time: '10:40', type: 'Fire alarm', address: '2 Oak Ave' }, { time: '10:31', type: 'MVA', address: 'I-75' }] },
+    months: [{ month: '2026-10', pct15: 97.2 }, { month: '2026-11', pct15: 93.4, answered: 0.934 }] };
+  stand = http.createServer((q, s2) => {
+    const u = new URL(q.url, 'http://x'); hits[u.pathname] = (hits[u.pathname] || 0) + 1; seen.push({ path: u.pathname, auth: q.headers.authorization || '', key: q.headers['x-api-key'] || '' });
+    if (u.pathname === '/live.json') { s2.writeHead(200, { 'content-type': 'application/json' }); return s2.end(JSON.stringify(liveJson)); }
+    if (u.pathname === '/old.json') { s2.writeHead(200, { 'content-type': 'application/json' }); return s2.end(JSON.stringify({ updated: '2020-01-01T00:00:00Z', n: 3 })); }
+    if (u.pathname === '/keyed.json') { const okk = q.headers['x-api-key'] === 'k-123'; s2.writeHead(okk ? 200 : 403, { 'content-type': 'application/json' }); return s2.end(okk ? '{"n":5}' : '{}'); }
+    if (u.pathname === '/broken.json') { s2.writeHead(500); return s2.end('oops'); }
+    if (u.pathname === '/page') { s2.writeHead(200, { 'content-type': 'text/html' }); return s2.end(`<!doctype html><body style="margin:0;background:#0a3;color:#fff;font:60px sans-serif">Page ${u.searchParams.get('n')}<script>window.__w=innerWidth</script></body>`); }
+    s2.writeHead(404); s2.end();
+  });
+  await new Promise(r => stand.listen(0, '127.0.0.1', r));
+  const SB = 'http://127.0.0.1:' + stand.address().port;
   const port = await freePort();
   fs.writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port, dataDir: path.join(tmp, 'data') }));
   const start = () => {
-    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000' } });
+    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000', SIGNAGE_DATA_WATCH_MS: '2000' } });
     child.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d)); child.stderr.on('data', d => process.stderr.write(d));
   };
   const base = 'http://127.0.0.1:' + port;
@@ -197,6 +213,82 @@ async function main() {
   ok(await ids('?p=dispatch-floor') === 'q,e' && await ids('?p=break-room') === 'g,e' && await ids('') === 'q,g,e' && await ids('?p=unknown') === 'q,g,e', 'each screen gets its playlist (and slides for every screen)');
   ok((await fetch(base + '/signage/vendor/qrcode.js')).status === 200, 'QR library served');
 
+  // ---- web page layers: cleaned on save (http(s) only, no sign-in details or secrets in the address, limits)
+  c3.playlists = [];
+  const webL = (url, more) => ({ kind: 'web', url, x: 0, y: 0, w: 960, h: 540, style: {}, ...more });
+  c3.slides = [{ id: 'w', type: 'design', design: { layers: [
+    webL('https://example.org/dash?view=display', { fit: 'contain', pageW: 99999, pageH: 10, reload: 99999 }), webL('javascript:alert(1)'), webL('https://user:pw@example.org/'),
+    webL('https://example.org/?token=abc'), webL('https://example.org/?api_key=abc'), webL('ftp://example.org/', { fit: 'odd', zoom: 1 })] } },
+    { id: 'ws', type: 'web', url: 'https://u:p@example.org/' }, { id: 'ws2', type: 'web', url: 'https://example.org/board' }];
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+  let wl = r.j.content.slides[0].design.layers;
+  ok(wl[0].url === 'https://example.org/dash?view=display' && wl[0].fit === 'contain' && wl[0].pageW === 3840 && wl[0].pageH === 240 && wl[0].reload === 1440, 'web layer kept, its sizes and reload limited');
+  ok(wl.slice(1).every(l => l.url === ''), 'web layer: no javascript:, ftp:, user name and password, or token in the address');
+  ok(wl[5].fit === 'zoom' && wl[5].zoom === 10, 'web layer: fit and zoom cleaned');
+  ok(r.j.content.slides[1].url === '' && r.j.content.slides[2].url === 'https://example.org/board', 'web page slide: no user name and password in the address');
+  // ---- data sources and data tiles
+  const src = (name, url, more) => ({ name, url, pollSeconds: 5, staleMinutes: 5, ...more });
+  const many = Array.from({ length: 14 }, (_, i) => src('Extra ' + i, SB + '/x' + i));
+  c3.dataSources = [src('Live calls', SB + '/live.json', { token: 'tok-SECRET-1', updatedPath: 'updated', pollSeconds: 1, header: 'bad header!' }), src('Live calls', SB + '/old.json', { updatedPath: 'updated' }),
+    src('Keyed', SB + '/keyed.json', { header: 'X-Api-Key', token: 'k-123' }), src('Broken', SB + '/broken.json'), src('Creds', 'https://u:p@example.org/x.json'), src('FTP', 'ftp://example.org/x.json'), ...many];
+  const tile = (id, source, path, more) => ({ id, kind: 'tile', source, path, x: 0, y: 0, w: 400, h: 300, style: {}, ...more });
+  c3.slides = [{ id: 'tiles', type: 'design', design: { layers: [
+    tile('t1', 'live-calls', 'active.law', { label: 'Law', fmt: 'weird', warn: 'abc', alarm: 5, listPath: 'calls.lines', listFields: 'time, type, address', count: 2 }),
+    tile('t2', 'live-calls', 'months.-1.answered', { fmt: 'fraction', low: true, warn: 95 }), tile('t3', 'live-calls', 'calls.lines'), tile('t4', 'live-calls', 'active'),
+    tile('t5', 'live-calls-2', 'n'), tile('t6', 'keyed', 'n'), tile('t7', 'broken', 'n'), tile('t8', 'nope', 'n'), tile('t9', 'live-calls', 'nothing.here'),
+    tile('t10', 'live-calls', 'active.law', { hidden: true })] } }, { id: 'plain', type: 'text', heading: 'x' }];
+  const before = Object.keys(hits).length;
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+  const ds = r.j.content.dataSources;
+  if (process.env.VERBOSE) console.log(ds.map(x => x.url).join(' '));
+  ok(ds.length === 10 && ds.every(x => /^http:\/\/127/.test(x.url)), 'data sources: at most 12 entries; http(s) only, none with a user name and password');
+  ok(ds[0].id === 'live-calls' && ds[1].id === 'live-calls-2' && ds[0].pollSeconds === 5 && ds[0].header === 'Authorization' && ds[2].header === 'X-Api-Key', 'data sources: ids, poll limits, header names');
+  ok(ds.every(x => x.token === '') && ds[0].hasToken && ds[2].hasToken && !ds[1].hasToken, 'tokens are never sent back to the content area');
+  ok(!JSON.stringify((await call('/api/signage/admin/content')).j).includes('tok-SECRET-1'), 'the content area never gets a token');
+  ok(JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'content.json'), 'utf8')).dataSources[0].token === 'tok-SECRET-1', 'the token is kept in data/');
+  const tl = r.j.content.slides[0].design.layers, tilesDesign = r.j.content.slides[0].design;
+  ok(tl[0].fmt === 'number' && tl[0].warn === null && tl[0].alarm === 5 && tl[0].count === 2 && tl[1].fmt === 'fraction' && tl[1].low === true, 'tile layers cleaned');
+  await wait(1500);
+  ok(Object.keys(hits).length === before, 'no data source is read while no screen shows a tile');
+  r = await call('/api/signage/data?slide=plain'); ok(JSON.stringify(r.j.tiles) === '{}', 'a slide without tiles: nothing');
+  ok(Object.keys(hits).length === before, 'still nothing read');
+  r = await call('/api/signage/data?slide=tiles'); let tv = r.j.tiles;
+  ok(tv.t1.v === 7 && !tv.t1.stale && JSON.stringify(tv.t1.list) === '[["10:42","Medical","100 Main St"],["10:40","Fire alarm","2 Oak Ave"]]', 'tile: value and list (columns picked, rows capped)');
+  ok(tv.t2.v === 0.934 && tv.t3.v === 3 && tv.t4.v === null && tv.t9.v === null, 'tile: last list item, a list’s length; objects and missing paths show nothing');
+  ok(tv.t5.stale === true && tv.t5.v === 3, 'stale: the data’s own time stamp is too old');
+  ok(tv.t6.v === 5, 'a token in its own header (X-Api-Key)');
+  ok(tv.t7.err && tv.t7.stale && tv.t7.v === null && tv.t8.err && !('t10' in tv), 'a broken or unknown source: no data, shown as stale; hidden tiles skipped');
+  const sawAuth = seen.filter(x => x.path === '/live.json');
+  ok(sawAuth.length === 1 && sawAuth[0].auth === 'Bearer tok-SECRET-1', 'the server sends the token (Authorization: Bearer)');
+  const screens = JSON.stringify(r.j) + JSON.stringify((await call('/api/signage/now')).j);
+  ok(!screens.includes('tok-SECRET-1') && !screens.includes('k-123') && !screens.includes(SB) && !screens.includes('live.json') && !screens.includes('Main St","x'), 'screens get no tokens, addresses, or fields not asked for');
+  ok(!r.j.tiles.t1.list.flat().includes('x'), 'list: only the columns asked for');
+  // read again at its own pace while a screen shows it, and not at all once none does
+  for (const ms of [1500, 1500, 1500, 1200]) { await wait(ms); await call('/api/signage/data?slide=tiles'); }
+  await wait(1300);
+  const h1 = hits['/live.json'];
+  ok(h1 >= 2, 'read again every pollSeconds while on screen (' + h1 + ' reads)');
+  liveJson = { ...liveJson, active: { law: 9 } }; await wait(6000);
+  r = await call('/api/signage/data?slide=tiles');
+  ok(hits['/live.json'] === h1 && r.j.tiles.t1.v !== 9, 'not read while no screen shows it (' + hits['/live.json'] + ' reads)');
+  await wait(5600); r = await call('/api/signage/data?slide=tiles'); ok(r.j.tiles.t1.v === 9, 'on screen again: read again, new value');
+  // re-saving keeps tokens; clearing removes them; a new address with the same id is a new source
+  let cur2 = (await call('/api/signage/admin/content')).j.content;
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(cur2) });
+  ok(JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'content.json'), 'utf8')).dataSources[0].token === 'tok-SECRET-1', 'token kept when saved with the box empty');
+  r = await call('/api/signage/admin/test-data-source', { method: 'POST', headers: A, body: JSON.stringify({ source: cur2.dataSources[0] }) });
+  ok(r.j.ok && r.j.paths.some(p => p.path === 'active.law' && p.value === '9') && seen[seen.length - 1].auth === 'Bearer tok-SECRET-1', 'test button: works with the saved token, lists the paths');
+  ok(!JSON.stringify(r.j).includes('tok-SECRET-1'), 'test button: no token in the answer');
+  r = await call('/api/signage/admin/test-data-source', { method: 'POST', headers: A, body: JSON.stringify({ source: { url: SB + '/broken.json' } }) }); ok(!r.j.ok && /HTTP 500/.test(r.j.message), 'test button: a broken source');
+  r = await call('/api/signage/admin/test-data-source', { method: 'POST', headers: A, body: JSON.stringify({ source: { url: 'https://a:b@example.org/' } }) }); ok(!r.j.ok, 'test button: no user name and password in the address');
+  ok((await call('/api/signage/admin/test-data-source', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).code === 403, 'test button: needs the header');
+  cur2.dataSources[2].clearToken = true;
+  r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(cur2) });
+  ok(!r.j.content.dataSources[2].hasToken && r.j.content.dataSources[0].hasToken, 'a token can be removed');
+  r = await call('/api/signage/admin/data-preview', { method: 'POST', headers: A, body: JSON.stringify({ layers: [tile('p', 'live-calls', 'today.law')] }) }); ok(r.j.tiles.p.v === 61, 'the designer’s preview of a tile');
+  ok((await call('/api/signage/data?slide=nope')).j.tiles && JSON.stringify((await call('/api/signage/data?slide=nope')).j.tiles) === '{}', 'an unknown slide: nothing');
+  c3.dataSources = (await call('/api/signage/admin/content')).j.content.dataSources;
+
   // ---- SRP settings are gone (and old ones are dropped on save)
   c3.alerts.srp = { enabled: true }; c3.alerts.sources = c3.alerts.sources.map(x => ({ ...x, srp: true }));
   r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
@@ -235,10 +327,44 @@ async function main() {
     const txt = await ad.evaluate(() => document.body.innerText);
     ok(!/SRP|dashboard|ProPresenter|Planning Center|(?<!Weather )service/i.test(txt) && /Emergency alerts/.test(txt) && /Countdown in a corner/.test(txt), 'content area: no SRP, dashboard or service settings');
     await ad.click('.slide [data-edit]'); await ad.click('[data-design]'); await ad.waitForSelector('.dze');
-    ok(await ad.evaluate(() => [...document.querySelectorAll('.dze-add button')].map(b => b.textContent).join()) === 'Text,Countdown,Clock,Picture,Video,Live video,Calendar events,QR code,Shape', 'designer: layer kinds without service times');
+    ok(await ad.evaluate(() => [...document.querySelectorAll('.dze-add button')].map(b => b.textContent).join()) === 'Text,Countdown,Clock,Picture,Video,Live video,Calendar events,QR code,Shape,Web page,Data tile', 'designer: layer kinds without service times');
     await ad.click('[data-cancel]');
-    await ad.click('[data-add="design"]'); const names = await ad.evaluate(() => document.body.innerText);
-    ok(/Clock and calendar/.test(names) && !/(?<!Weather )service|sunday|worship/i.test(names), 'templates without service wording');
+    await ad.click('[data-add="design"]'); await ad.waitForSelector('.dze-tpl .t');
+    // the templates' names and wording (not the sample calendar events, whose day names change)
+    const names = await ad.evaluate(() => SignageDesign.templates.map(t => t.name + '\n' + t.make({ strip: true }).layers.map(l => [l.text, l.label, l.name, l.after].filter(Boolean).join('\n')).join('\n')).join('\n'));
+    ok(/Clock and calendar/.test(names) && /Quad view/.test(names) && /One large \+ three small/.test(names) && /Three pages \+ live video/.test(names) && !/(?<!Weather )service|sunday|worship|church|sermon/i.test(names), 'templates (with the office views) without service wording');
+    // the quad view: four pages, each a full-size page scaled into its quarter; a full-screen alert covers all of them
+    await ad.click('.dze-tpl [data-x]');
+    const quad = await ad.evaluate(() => SignageDesign.templates.find(t => t.id === 'quad').make({ strip: false }));
+    quad.layers.forEach((l, i) => { l.url = `${SB}/page?n=${i + 1}`; });
+    c3.slides = [{ id: 'quad', type: 'design', design: quad }, { id: 'tiles', type: 'design', enabled: false, design: tilesDesign }];
+    r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+    ok(r.j.content.slides[0].design.layers.length === 4 && r.j.content.slides[0].design.layers.every(l => l.kind === 'web' && l.w === 960 && l.h === 540 && l.url), 'quad view: four web layers of 960×540');
+    const pq = await br.newPage({ viewport: { width: 1280, height: 720 } }), qerr = []; pq.on('pageerror', e => qerr.push(e.message));
+    await pq.goto(base + '/signage'); await pq.waitForFunction(() => document.querySelectorAll('.layer.on iframe').length === 4); await pq.waitForTimeout(800);
+    const boxes = await pq.evaluate(() => [...document.querySelectorAll('.layer.on iframe')].map(f => { const r2 = f.getBoundingClientRect(); return [r2.left, r2.top, r2.width, r2.height].map(Math.round).join(); }));
+    ok(boxes.join(' ') === '0,0,640,360 640,0,640,360 0,360,640,360 640,360,640,360', 'quad view: four pages, one in each quarter (' + boxes.join(' ') + ')');
+    const inner = await Promise.all(pq.frames().filter(f => /\/page\?n=/.test(f.url())).map(f => f.evaluate(() => [innerWidth, innerHeight, document.body.firstChild.textContent].join())));
+    ok(inner.length === 4 && inner.every(x => /^1920,1080,Page \d$/.test(x)), 'each page sees a full 1920×1080 window, scaled down (' + inner.join(' | ') + ')');
+    const attrs = await pq.evaluate(() => { const f = document.querySelector('.layer.on iframe'); return [f.getAttribute('allow'), f.getAttribute('referrerpolicy'), f.getAttribute('sandbox')].join('|'); });
+    ok(attrs === 'autoplay; fullscreen|no-referrer|allow-scripts allow-same-origin allow-forms', 'web layer: the web page slide’s embed attributes, sandboxed (no top navigation or pop-ups)');
+    const clipped = await pq.evaluate(() => [...document.querySelectorAll('.layer.on .dz-l')].every(e => getComputedStyle(e).overflow === 'hidden'));
+    ok(clipped, 'web layer: clipped to its box');
+    await call('/api/signage/admin/send-test-alert', { method: 'POST', headers: A, body: '{"takeover":true}' });
+    await pq.waitForFunction(() => { const a = document.getElementById('alert'); return a && getComputedStyle(a).display !== 'none' && a.offsetWidth > 0; }, null, { timeout: 20000 });
+    const qcover = await pq.evaluate(() => { let n = 0, a = 0, fr = 0; for (let x = 10; x < innerWidth; x += 60) for (let y = 10; y < innerHeight; y += 45) { n++; const e = document.elementFromPoint(x, y); if (e && e.closest('#alert')) a++; if (e && e.tagName === 'IFRAME') fr++; } return [a, n, fr]; });
+    ok(qcover[0] === qcover[1] && qcover[2] === 0, `a full-screen alert covers all four pages (${qcover[0]}/${qcover[1]} points, ${qcover[2]} on a page)`);
+    await call('/api/signage/admin/clear-test-alert', { method: 'POST', headers: A, body: '{}' });
+    ok(!qerr.length, 'quad view: no script errors ' + qerr.join('; '));
+    // data tiles on a screen: the values, their colors, the list, "stale"
+    c3.slides = [{ ...c3.slides[1], enabled: true }];
+    await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(c3) });
+    await pq.goto(base + '/signage'); await pq.waitForFunction(() => document.querySelectorAll('.layer.on .dz-tile').length >= 8 && /\d/.test(document.querySelector('.layer.on [data-layer="t1"] .v').textContent));
+    const tiles2 = await pq.evaluate(() => Object.fromEntries([...document.querySelectorAll('.layer.on [data-layer]')].map(e => [e.getAttribute('data-layer'), { cls: e.querySelector('.dz-tile').className, v: e.querySelector('.v').textContent, rows: e.querySelectorAll('.ls div').length, txt: e.innerText }])));
+    ok(tiles2.t1.v === '9' && /alarm/.test(tiles2.t1.cls) && tiles2.t1.rows === 2, 'tile on a screen: value, red past its threshold, two list rows');
+    ok(tiles2.t2.v === '93%' && /warn/.test(tiles2.t2.cls), 'tile: percent (0–1), amber below its threshold (lower is worse)');
+    ok(/stale/.test(tiles2.t5.cls) && /STALE/.test(tiles2.t5.txt) && /NO DATA/.test(tiles2.t7.txt) && tiles2.t7.v === '—', 'tile: stale and no-data shown');
+    await pq.close();
     ok(!aerr.length, 'content area: no script errors ' + aerr.join('; '));
     await br.close();
   } else console.log('(Playwright not installed: the in-browser checks were skipped)');
@@ -249,6 +375,7 @@ async function main() {
 }
 
 main().catch(e => { failed++; console.log('FAIL ' + e.stack); }).finally(() => {
+  try { stand.close(); } catch { /* not started */ }
   if (child) child.kill(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log(failed ? `${failed} failed, ${passed} passed` : `All ${passed} checks passed`);
   process.exit(failed ? 1 : 0);

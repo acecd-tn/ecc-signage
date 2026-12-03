@@ -15,6 +15,8 @@ encoder stream (rtsp/srt/…) ─┘
 NWS / CAP feeds ◄────────── signage tool                         (read while alerts are on)
 alerting system ─ webhook ► signage tool                         (pushed alerts)
 calendar feeds (iCal) ◄──── signage tool                         (read every 15 minutes)
+JSON data sources ◄──────── signage tool                         (read only while a screen shows a data tile)
+dashboards, web pages ◄──── screens (web page layers, iframes)   (loaded by the screen's own browser)
 ```
 
 ## 1. Install and run
@@ -37,18 +39,20 @@ in git (see `.gitignore`): back up `config.json` and `data/` to move the tool to
 ## 2. Content and scheduling
 `http://<this computer's IP>:8090/signage/admin`
   - **Slides:** designed slide, picture, video, web page (or published Google Slides), announcement (heading +
-    text, colors), calendar events, clock, **live video** or **countdown** (see section 4). Each slide can have
+    text, colors), calendar events, clock, **live video** or **countdown** (see section 5). Each slide can have
     its own length, days of the week, a time window (e.g. 07:00–19:00, overnight windows work too), and first/last
     dates. Videos play to the end unless a length is set. With no slide scheduled, screens show the clock.
   - **Designed slides** (*+ Designed slide…*): a 1920×1080 canvas.
     - Start from a template (countdown over a picture or a video, welcome + live video, announcement with a
       picture, coming up, live video with a lower third, big statement, clock and calendar, scan me (QR code), or
-      blank), then **Open the designer**. Template words and pictures are placeholders to replace.
+      blank; and for office status screens: quad view, one large + three small, three pages + live video, status
+      numbers; see section 4), then **Open the designer**. Template words and pictures are placeholders to replace.
     - **Background:** a color, gradient, picture (optionally with a slow zoom), video or the live video, with
       *Darken* and a *Tint* so text on top stays readable.
     - **Layers on top**, in any order: text, countdown (to a date and time set on the layer), clock, picture,
       video, live video, calendar events, **QR codes** (a link or text, for phones to scan; dark on light scans
-      best, about 300 px or more on a TV), and shapes (panels, bars, frosted glass).
+      best, about 300 px or more on a TV), shapes (panels, bars, frosted glass), **web pages** and **data tiles**
+      (section 4).
       Each has a font (Inter, Montserrat, Oswald, Playfair Display, or the system font; bundled, so the screens
       need no internet), size, weight, color, alignment, a box (background, gradient, rounded corners, border,
       shadow, blur), and an entrance animation (fade, rise, zoom, slide in) with a delay.
@@ -78,7 +82,54 @@ in git (see `.gitignore`): back up `config.json` and `data/` to move the tool to
 - The player may be shown inside another page (an iframe); the content area may not. If that page is served over
   https, give the tool an https address too (browsers won't show an http page inside an https one).
 
-## 4. Live video and countdowns
+## 4. Office status screens: web pages and data tiles
+One screen (e.g. the director's office, on its own playlist `…/signage?p=director-office`) can show several
+dashboards at once, or rotate through them, with headline numbers beside them. Emergency alerts still cover
+everything.
+
+- **Templates** (*+ Designed slide…*), each with an optional clock and status strip across the top (the
+  *Office views* box in the template picker):
+  - *Quad view*: four web pages of 960×540 (a little shorter with the strip).
+  - *One large + three small*: a large page on the left (zoomed to 67%) and three small ones on the right.
+  - *Three pages + live video*: like the quad view, with the live video in the fourth quarter.
+  - *Status numbers*: four data tiles above two web pages.
+- **Web page layer:** an iframe in its own box, with a position and size like any other layer.
+  - *Page of a set size, scaled to fit* (or *filling the box*): the page is laid out at the set width × height
+    (e.g. 1920×1080, as on a full screen) and scaled into the box, so a full-size dashboard becomes a quarter-screen
+    tile. The templates set the page to the box's shape, 1920 wide, so it fills the box with no bars.
+  - *The box's size, zoomed*: the page gets the box's size; zoom below 100% to show more of it.
+  - *Reload every N minutes* (0 = never), for pages that don't refresh themselves.
+  - It uses the web page slide's embed settings (`allow="autoplay; fullscreen"`, no referrer) plus a sandbox that
+    stops the page from taking over the screen (no navigating the screen away, no pop-ups). It is clipped to its box,
+    and full-screen alerts cover it.
+  - The address must be `https://` or `http://`, without a user name, password, token or key in it (the content area
+    refuses those: every screen would get them). Use a page that needs no sign-in, or its display/kiosk link.
+  - The page must allow being shown in a frame: sites that send `X-Frame-Options: DENY`/`SAMEORIGIN` or a
+    `Content-Security-Policy` with `frame-ancestors` that doesn't list the signage tool stay blank. An https
+    signage page can't show http pages (and the other way round is fine).
+  - In the designer a web page layer is a placeholder (so moving it doesn't reload the page); the screens and the
+    designer's *▶ Play* load it.
+- **Data sources** (content area → *Data sources*): JSON addresses with headline numbers.
+  - Each has an address, how often to read it (5 seconds to an hour), *stale after* (minutes), an optional path to
+    the data's own time stamp (e.g. `updated`: stale when that is too old too, e.g. when a feed into the source
+    stops), and an optional token sent in a header (`Authorization: Bearer …` by default, or another header such as
+    `X-Api-Key`). *Test* reads it and lists every path a tile can show.
+  - The tool reads a source only while a screen shows a tile that uses it (it stops within a minute after), at its
+    own pace however many screens show it.
+  - Addresses and tokens stay on the server, in `data/content.json` (not in git). Tokens are never sent to screens
+    or back to the content area: a saved token shows as “saved”; leave the box empty to keep it.
+- **Data tile layer:** one value from a source, with a label.
+  - *Value*: a path in the JSON: names with dots, numbers for list items (`-1` is the last), e.g. `active.law`,
+    `months.-1.pct15`. A list's path shows how many items it has.
+  - *Shown as*: number, duration (seconds: `7.4 s`, `2:05`), percent (0–100 or 0–1), or text; decimals and a unit.
+  - *Amber at* / *Red at* thresholds (*lower is worse* for things like % answered in time).
+  - An optional short list (e.g. the latest calls) with the fields to show as columns and at most 12 rows (give the
+    tile room for them: about 40 px per row at the default size).
+  - *STALE* (and a dimmed value) when the source hasn't been read successfully in its stale time, or its own time
+    stamp is too old; *NO DATA* when it was never read.
+  - Screens get only the values the slide's tiles pick out, every 15 seconds while the slide is on screen.
+
+## 5. Live video and countdowns
 Content area → **Live video and countdowns**.
 
 **Live video** (a news channel, a camera, an EOC briefing) comes into this computer and goes to every screen as
@@ -124,7 +175,7 @@ Week), using each screen's own clock corrected to this computer's time. Past a d
 - a **countdown in a corner** over the slides: on or off, its date and time, a label, and how many minutes before
   the time it appears. It only shows while it's counting down.
 
-## 5. Emergency alerts
+## 6. Emergency alerts
 In the content area, *Emergency alerts* → On, then add sources:
 
 - *National Weather Service* (free, no key): a state (`TN`), county/zone codes (`TNC001`, `TNZ062`, from
@@ -169,9 +220,10 @@ In the content area, *Emergency alerts* → On, then add sources:
   included, and mutes the live video. Feed addresses and webhook secrets stay on the server; screens only get the
   alert text.
 
-## 6. Light on the computer
+## 7. Light on the computer
 Screens ask for the slide list once a minute and alerts every 15 seconds; pictures and videos are plain files.
-Nothing is fetched when no calendars or alert feeds are added. ffmpeg (live video) runs only while a screen shows
+Nothing is fetched when no calendars or alert feeds are added, and data sources only while a screen shows a data
+tile. ffmpeg (live video) runs only while a screen shows
 the live video. `GET /health` answers `{"ok":true}` for monitoring.
 
 ## Testing
@@ -180,10 +232,12 @@ node test/run.js
 ```
 Runs the tool on a spare port against temporary data and checks sign-in, content and its cleaning, playlists,
 countdowns, designed slides, the live video stream (with ffmpeg's test pattern in place of a capture box, if
-ffmpeg is installed), and the alert webhooks (CAP, the platform's own JSON, form fields, all clears, drills,
-restarts). With Playwright installed it also opens the player and the content area in Chromium: a design fills the
-screen, a countdown layer counts down, a full-screen alert covers every layer, and the pages run without script
-errors.
+ffmpeg is installed), the alert webhooks (CAP, the platform's own JSON, form fields, all clears, drills,
+restarts), web page and data tile layers (cleaning and limits), and data sources against a stand-in JSON server
+(values, lists, tokens kept on the server and never sent to screens, staleness, no reading while no screen shows a
+tile). With Playwright installed it also opens the player and the content area in Chromium: a design fills the
+screen, a countdown layer counts down, a quad view lays out four pages, a full-screen alert covers every layer and
+all four pages, data tiles show their values, colors and “stale”, and the pages run without script errors.
 
 ## Third-party files
 `public/vendor/` holds hls.js, qrcode-generator and four fonts, with their licenses (see `public/vendor/README.txt`).
