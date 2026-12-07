@@ -3,10 +3,13 @@
  * video, calendar events, QR codes, shapes), drawn the same way by the player (signage.html) and the editor
  * (signage-admin.html), so what is designed is what the screens show. Plain older JavaScript, for TV browsers.
  *
- * SignageDesign.render(slide, opts) -> { el, tick(), mute(on), tiles(values), hasTiles, destroy() }
+ * SignageDesign.render(slide, opts) -> { el, tick(), mute(on), tiles(values), hasTiles, weather(values), hasWeather, destroy() }
  *   opts: { editor, still (thumbnails: videos and web pages don't load), live(box, sound) -> { mute, destroy } (player only),
  *           remaining(at) -> { secs } | null (the player: its clock, set by the server's), data: { events },
- *           tiles: { layerId: { v, list, stale, err } } (data tiles' values, from the server; also later with api.tiles()) }
+ *           tiles: { layerId: { v, list, stale, err } } (data tiles' values, from the server; also later with api.tiles()),
+ *           weather: { layerId: {...} } (radar loops and SPC outlooks, from the server; also later with api.weather()) }
+ * Radar layers stack pictures the server made for the layer's own box: the land, the radar frames (shown one after
+ * another), the lines and towns, and the warnings as outlines. Nothing pans or zooms: it's for a wall.
  * Web page layers are iframes in their own box: at the box's size and zoomed, or a page of pageW x pageH scaled to fit
  * (contain) or to fill (cover) the box, e.g. a full-size dashboard as a quarter-screen tile.
  * A countdown counts down to its own date and time (layer.at, "YYYY-MM-DDTHH:MM", this screen's local time).
@@ -18,7 +21,7 @@
   var FONTS = { Inter: "'Inter', system-ui, sans-serif", Montserrat: "'Montserrat', system-ui, sans-serif", Oswald: "'Oswald', 'Arial Narrow', sans-serif",
     'Playfair Display': "'Playfair Display', Georgia, serif", System: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" };
   var KINDS = { text: 'Text', countdown: 'Countdown', clock: 'Clock', image: 'Picture', video: 'Video', live: 'Live video', events: 'Calendar events',
-    qr: 'QR code', shape: 'Shape', web: 'Web page', tile: 'Data tile' };
+    qr: 'QR code', shape: 'Shape', web: 'Web page', tile: 'Data tile', radar: 'Weather radar', outlook: 'Severe outlook' };
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function hm(t, ampm) { var d = new Date(t), h = d.getHours() % 12 || 12; return h + ':' + pad(d.getMinutes()) + (ampm ? ' ' + (d.getHours() >= 12 ? 'PM' : 'AM') : ''); }
@@ -84,7 +87,26 @@
       '.dz-tile.warn .st.lvl{background:#b45309}.dz-tile.alarm .st.lvl{background:#b91c1c}' +
       '.dz-tile .ls{flex:1 1 auto;font-size:.2em;font-weight:500;line-height:1.25;display:flex;flex-direction:column;gap:.3em;margin-top:.4em;min-height:0;overflow:hidden}' +
       '.dz-tile .ls div{flex-shrink:0;display:flex;gap:.8em;white-space:nowrap;overflow:hidden;border-top:1px solid rgba(255,255,255,.14);padding-top:.3em}' +
-      '.dz-tile .ls span{overflow:hidden;text-overflow:ellipsis}.dz-tile .ls span:first-child{opacity:.75;font-variant-numeric:tabular-nums}';
+      '.dz-tile .ls span{overflow:hidden;text-overflow:ellipsis}.dz-tile .ls span:first-child{opacity:.75;font-variant-numeric:tabular-nums}' +
+      '.dz-wx{position:relative;width:100%;height:100%;overflow:hidden;background:#0a0f16;color:#fff;font-family:Inter,system-ui,sans-serif;font-weight:700;line-height:1.15;white-space:nowrap;contain:strict}' +
+      '.dz-wx>img,.dz-wx .wx-fr img,.dz-wx>svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}.dz-wx .wx-fr img{visibility:hidden}' +
+      '.dz .dz-wx img{background:transparent;object-fit:fill}.dz .dz-ol img{background:transparent;object-fit:contain}' +
+      '.dz-wx .wx-hd,.dz-wx .wx-ft{position:absolute;left:0;right:0;display:flex;align-items:center;gap:.6em;padding:.35em .55em;text-shadow:0 1px 3px #000,0 0 2px #000}' +
+      '.dz-wx .wx-hd{top:0;background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,0))}.dz-wx .wx-ft{bottom:0;align-items:flex-end;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.72))}' +
+      '.dz-wx .wx-t{flex:1;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;letter-spacing:.06em}' +
+      '.dz-wx .wx-time{font-variant-numeric:tabular-nums}.dz-wx .wx-new{font-size:.7em;padding:.1em .4em;border-radius:.3em;background:#2563eb;margin-left:.4em;letter-spacing:.06em}' +
+      '.dz-wx .wx-dots{display:flex;gap:.18em}.dz-wx .wx-dots i{width:.32em;height:.32em;border-radius:50%;background:rgba(255,255,255,.35)}.dz-wx .wx-dots i.on{background:#fff}' +
+      '.dz-wx .wx-ws{flex:1;display:flex;flex-wrap:wrap;gap:.25em .8em;font-size:.78em;min-width:0}.dz-wx .wx-ws span{display:flex;align-items:center;gap:.3em}' +
+      '.dz-wx .wx-ws b{width:.8em;height:.8em;border-radius:.15em;display:inline-block;box-shadow:0 0 0 1px rgba(0,0,0,.6)}' +
+      '.dz-wx .wx-sc{display:flex;flex-direction:column;align-items:flex-end;gap:.15em;font-size:.62em;font-weight:600;opacity:.9}' +
+      '.dz-wx .wx-bar{width:11em;height:.55em;border-radius:.2em}.dz-wx .wx-sc div{display:flex;justify-content:space-between;width:11em}' +
+      '.dz-wx .wx-ban{position:absolute;left:50%;top:2.2em;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.3em;text-shadow:none}' +
+      '.dz-wx .wx-ban span{background:#b91c1c;color:#fff;padding:.25em .7em;border-radius:.3em;letter-spacing:.06em;font-size:1.1em;box-shadow:0 4px 18px rgba(0,0,0,.6)}' +
+      '.dz-wx .wx-ban span.lo{background:#92400e;font-size:.8em}.dz-wx .wx-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9aa4b2}' +
+      '.dz-wx .tor{animation:dzTor .8s ease-in-out infinite alternate}@keyframes dzTor{to{stroke-opacity:.2}}' +
+      '.dz-ol{position:relative;width:100%;height:100%;background:#fff;overflow:hidden}.dz-ol img{width:100%;height:100%;object-fit:contain;display:block}' +
+      '.dz-ol .wx-ban{position:absolute;right:.5em;bottom:.5em;font:800 22px Inter,system-ui,sans-serif;background:#92400e;color:#fff;padding:.2em .6em;border-radius:.3em}' +
+      '.dz-ol .wx-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 28px Inter,system-ui,sans-serif;color:#475569}';
     document.head.appendChild(s);
   }
 
@@ -149,6 +171,94 @@
     else if (d.list && !d.list.length) h += '<div class="ls"><div><span>None</span></div></div>';
     return h + '</div>';
   }
+  // ---- weather: a radar loop, or an SPC outlook map (both from the server: /api/signage/weather)
+  var VIEW_NAMES = { national: 'United States', southeast: 'Southeast', tennessee: 'Tennessee', local: 'Local', custom: 'Custom area' };
+  // the reflectivity colors, light to heavy (NWS-style)
+  var REFL = ['#04e9e7', '#019ff4', '#0300f4', '#02fd02', '#01c501', '#008e00', '#fdf802', '#e5bc00', '#fd9500', '#fd0000', '#d40000', '#bc0000', '#f800fd', '#9854c6'];
+  function wxEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function radarBox(l, opts) {
+    var w = l.w || 960, h = l.h || 540, still = opts.still;
+    var root = el('div', 'font-size:' + Math.max(16, Math.min(40, Math.round(Math.sqrt(w * h) / 30))) + 'px', 'dz-wx');
+    var under = el('img'), fr = el('div', '', 'wx-fr'), over = el('img'), ns = 'http://www.w3.org/2000/svg', ws = document.createElementNS(ns, 'svg');
+    var hd = el('div', '', 'wx-hd'), ft = el('div', '', 'wx-ft'), ban = el('div', '', 'wx-ban'), msg = el('div', '', 'wx-msg');
+    under.alt = over.alt = ''; ws.setAttribute('preserveAspectRatio', 'none');
+    hd.innerHTML = '<span class="wx-t"></span><span class="wx-dots"></span><span class="wx-time"></span>';
+    root.appendChild(under); root.appendChild(fr); root.appendChild(over); root.appendChild(ws); root.appendChild(hd); root.appendChild(ft); root.appendChild(ban); root.appendChild(msg);
+    var title = hd.firstChild, dots = hd.childNodes[1], time = hd.childNodes[2];
+    var frames = [], cur = -1, timer = null, speed = l.speed || 500, last = '';
+    title.textContent = l.label || VIEW_NAMES[l.view] || 'Radar';
+    var ready = function (im) { return im.complete && im.naturalWidth > 0; };
+    function show(i) {
+      for (var k = 0; k < frames.length; k++) frames[k].img.style.visibility = k === i ? 'visible' : 'hidden';
+      cur = i; var f = frames[i]; if (!f) { time.textContent = ''; return; }
+      time.innerHTML = wxEsc(hm(f.t, true)) + (i === frames.length - 1 ? '<span class="wx-new">LATEST</span>' : '');
+      var ds = dots.childNodes; for (k = 0; k < ds.length; k++) ds[k].className = k === i ? 'on' : '';
+    }
+    // the next frame that has loaded; the newest one stays up longer
+    function step() {
+      timer = null; if (!frames.length) return;
+      var n = frames.length, i = cur;
+      for (var tries = 0; tries < n; tries++) { i = (i + 1) % n; if (ready(frames[i].img)) break; }
+      if (!ready(frames[i].img)) i = cur;
+      if (i !== cur) show(i);
+      if (!still && n > 1) timer = setTimeout(step, i === n - 1 ? Math.max(2000, speed * 4) : speed);
+    }
+    function setFrames(list) {
+      var key = list.map(function (f) { return f.src; }).join('|'); if (key === last) return; last = key;
+      var old = {}; for (var k = 0; k < frames.length; k++) old[frames[k].src] = frames[k];
+      var next = list.map(function (f) { var o = old[f.src]; if (o) { delete old[f.src]; return o; } var im = el('img'); im.alt = ''; im.src = f.src; return { t: f.t, src: f.src, img: im }; });
+      for (var s in old) if (old[s].img.parentNode) fr.removeChild(old[s].img);
+      for (k = 0; k < next.length; k++) fr.appendChild(next[k].img);   // (in time order)
+      frames = next; dots.innerHTML = frames.length > 1 ? new Array(frames.length + 1).join('<i></i>') : '';
+      // start on the newest picture as soon as it has loaded
+      var nw = frames[frames.length - 1];
+      if (nw) { if (ready(nw.img)) { show(frames.length - 1); } else nw.img.onload = function () { if (cur < 0 || !frames[cur] || !ready(frames[cur].img)) show(frames.indexOf(nw)); }; }
+      else show(-1);
+      if (!timer && !still) timer = setTimeout(step, Math.max(2000, speed * 4));
+    }
+    function set(d) {
+      if (!d) { msg.textContent = opts.editor ? '' : 'Loading radar…'; if (opts.editor) msg.innerHTML = '<div class="dz-ph">Weather radar<small>' + wxEsc(VIEW_NAMES[l.view] || '') + '</small></div>'; return; }
+      msg.innerHTML = '';
+      if (d.title) title.textContent = d.title;
+      if (d.map) { if (under.getAttribute('src') !== d.map.under) under.src = d.map.under; if (over.getAttribute('src') !== d.map.over) over.src = d.map.over; }
+      setFrames(d.frames || []);
+      // warnings: watches (whole counties) under the warnings' outlines
+      var list = (d.warnings || []).slice().sort(function (a, b) { return (b.watch ? 1 : 0) - (a.watch ? 1 : 0); });
+      ws.setAttribute('viewBox', '0 0 ' + (d.w || w) + ' ' + (d.h || h));
+      var sw = Math.max(2, Math.sqrt((d.w || w) * (d.h || h)) / 300);
+      ws.innerHTML = list.map(function (x) {
+        return '<path d="' + x.d + '" fill="' + x.color + '" fill-opacity="' + (x.watch ? '.13' : '.2') + '" stroke="' + x.color + '" stroke-width="' + (x.watch ? sw * 0.7 : sw).toFixed(1) +
+          '" stroke-linejoin="round"' + (x.watch ? ' stroke-dasharray="' + (sw * 3).toFixed(1) + ' ' + (sw * 2).toFixed(1) + '"' : '') + (x.event === 'Tornado Warning' ? ' class="tor"' : '') + '/>';
+      }).join('');
+      // banners: old or missing radar is impossible to miss
+      var b = '';
+      if (!(d.frames || []).length) b += '<span>RADAR UNAVAILABLE</span>';
+      else if (d.stale) b += '<span>RADAR ' + (d.ageMin == null ? '' : d.ageMin + ' MIN ') + 'OLD</span>';
+      if (l.warnings !== false && d.warningsOk === false) b += '<span class="lo">WARNINGS NOT UPDATING</span>';
+      if (d.err && !(d.frames || []).length) b = '<span>RADAR UNAVAILABLE</span>';
+      ban.innerHTML = b;
+      // the legend: the warnings in view, the colors and where the radar came from
+      if (l.legend === false) { ft.innerHTML = ''; return; }
+      var c = d.counts || {}, names = Object.keys(c), colors = {};
+      for (var k = 0; k < list.length; k++) colors[list[k].event] = list[k].color;
+      var wl = l.warnings === false ? '' : names.length ? names.map(function (n) { return '<span><b style="background:' + colors[n] + '"></b>' + c[n] + ' ' + wxEsc(n) + '</span>'; }).join('') : '<span style="opacity:.75">No warnings in view</span>';
+      ft.innerHTML = '<div class="wx-ws">' + wl + '</div><div class="wx-sc"><div class="wx-bar" style="background:linear-gradient(90deg,' + REFL.join(',') + ')"></div><div><span>Light</span><span>Heavy</span></div>' +
+        '<span>' + wxEsc(d.source ? d.source + (d.fallback ? ' (backup)' : '') : '') + '</span></div>';
+    }
+    return { el: root, set: set, destroy: function () { if (timer) clearTimeout(timer); timer = null; } };
+  }
+  function outlookBox(l, opts) {
+    var root = el('div', '', 'dz-ol'), im = el('img'), ban = el('div', '', 'wx-ban'), msg = el('div', '', 'wx-msg');
+    im.alt = ''; root.appendChild(im); root.appendChild(msg);
+    function set(d) {
+      if (ban.parentNode) root.removeChild(ban);
+      if (!d || !d.src) { im.style.visibility = 'hidden'; msg.innerHTML = !d && opts.editor ? '<div class="dz-ph">Severe weather outlook<small>Storm Prediction Center</small></div>' : d && d.err ? 'Outlook unavailable' : 'Loading outlook…'; return; }
+      msg.innerHTML = ''; im.style.visibility = 'visible'; if (im.getAttribute('src') !== d.src) im.src = d.src;
+      // the picture is kept; say so when it can't be updated (and it's over an hour old)
+      if (d.err && d.at && Date.now() - d.at > 3600e3) { ban.textContent = 'NOT UPDATING SINCE ' + hm(d.at, true); root.appendChild(ban); }
+    }
+    return { el: root, set: set, destroy: function () {} };
+  }
   // ---- web pages: the iframe's size and scale inside a w x h box
   function webBox(l, w, h) {
     if (l.fit === 'contain' || l.fit === 'cover') {
@@ -162,7 +272,7 @@
 
   function render(slide, opts) {
     styles(); opts = opts || {};
-    var root = el('div', '', 'dz'), lives = [], ticks = [], fits = [], timers = [], tiles = [], bg = slide.bg || {};
+    var root = el('div', '', 'dz'), lives = [], ticks = [], fits = [], timers = [], tiles = [], wx = [], bg = slide.bg || {};
     // ---- background
     var b = el('div', '', 'dz-bg');
     if (bg.kind === 'gradient') b.style.background = 'linear-gradient(' + (bg.angle == null ? 135 : bg.angle) + 'deg,' + (bg.color || '#14213d') + ',' + (bg.color2 || '#0b0d10') + ')';
@@ -252,8 +362,11 @@
       } else if (l.kind === 'tile') {
         inner.style.height = '100%'; inner.innerHTML = tileHtml(l, (opts.tiles || {})[l.id], opts.editor);
         var tf = { e: e, size: st.size || 64 }; tiles.push({ layer: l, inner: inner, fit: tf }); fits.push(tf);   // (a long value gets smaller)
+      } else if (l.kind === 'radar' || l.kind === 'outlook') {
+        inner.style.height = '100%'; var wb2 = (l.kind === 'radar' ? radarBox : outlookBox)(l, opts);
+        inner.appendChild(wb2.el); wb2.set((opts.weather || {})[l.id]); wx.push({ layer: l, box: wb2 });
       }
-      if (l.kind === 'image' || l.kind === 'video' || l.kind === 'live' || l.kind === 'web') e.style.padding = '0';
+      if (l.kind === 'image' || l.kind === 'video' || l.kind === 'live' || l.kind === 'web' || l.kind === 'radar' || l.kind === 'outlook') e.style.padding = '0';
       if (l.hidden && opts.editor) e.style.opacity = 0.25;
       e.appendChild(inner); root.appendChild(e); out.push({ layer: l, el: e });
       // text that doesn't fit its box gets smaller (never bigger than set)
@@ -266,14 +379,18 @@
       mute: function (on) { for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].mute(on); },
       hasLive: lives.length > 0 || bg.kind === 'live' || layers.some(function (x) { return x.kind === 'live' && !x.hidden; }),
       hasTiles: tiles.length > 0,
+      hasWeather: wx.length > 0,
+      // new radar loops and outlooks: { layerId: {...} }
+      weather: function (vals) { for (var k = 0; k < wx.length; k++) wx[k].box.set((vals || {})[wx[k].layer.id]); },
       // new values for the data tiles: { layerId: { v, list, stale, err, at } }
       tiles: function (vals) { for (var k = 0; k < tiles.length; k++) { var h2 = tileHtml(tiles[k].layer, (vals || {})[tiles[k].layer.id], opts.editor); if (tiles[k].inner.innerHTML !== h2) { tiles[k].inner.innerHTML = h2; if (tiles[k].fit.e.isConnected) shrink(tiles[k].fit); } } },
       destroy: function () {
         for (var k = 0; k < lives.length; k++) if (lives[k]) lives[k].destroy();
         for (k = 0; k < timers.length; k++) clearInterval(timers[k]);
+        for (k = 0; k < wx.length; k++) wx[k].box.destroy();
         // stop the pages (and anything they play) right away
         var frs = root.querySelectorAll('iframe'); for (k = 0; k < frs.length; k++) frs[k].src = 'about:blank';
-        lives = []; ticks = []; timers = [];
+        lives = []; ticks = []; timers = []; wx = [];
       }
     };
     return api;
@@ -366,6 +483,11 @@
         tile(2, '911 answered ≤ 15 s', 'percent', { decimals: 1, warn: 95, alarm: 90, low: true }), tile(3, 'Average answer time', 'duration', { decimals: 1, warn: 10, alarm: 15 }),
         web({ x: pad, y: y2, w: (W - pad * 3) / 2, h: H - y2 - pad }, 'Left page', { style: { radius: 16 } }),
         web({ x: pad * 2 + (W - pad * 3) / 2, y: y2, w: (W - pad * 3) / 2, h: H - y2 - pad }, 'Right page', { style: { radius: 16 } })].concat(strip(o)) }); } },
+    // Weather: radar loops and the SPC outlook, read from NOAA by the server
+    { id: 'weather-wall', name: 'Weather wall (3 radars + outlook)', strip: true, make: function (o) { var g = grid(o); return T({ bg: { kind: 'color', color: '#05070a' }, layers: [
+      wxl('radar', g[0], { view: 'national' }), wxl('radar', g[1], { view: 'tennessee' }), wxl('radar', g[2], { view: 'local' }), wxl('outlook', g[3], { day: '1', otype: 'cat' })].concat(strip(o)) }); } },
+    { id: 'radar-quad', name: 'Radar: national, regional, state, local', strip: true, make: function (o) { var g = grid(o); return T({ bg: { kind: 'color', color: '#05070a' }, layers: [
+      wxl('radar', g[0], { view: 'national' }), wxl('radar', g[1], { view: 'southeast' }), wxl('radar', g[2], { view: 'tennessee' }), wxl('radar', g[3], { view: 'local' })].concat(strip(o)) }); } },
     { id: 'blank', name: 'Blank', make: function () { return T({ bg: { kind: 'color', color: '#0b0d10' }, layers: [] }); } }
   ];
   // the situation-awareness templates' parts
@@ -376,6 +498,11 @@
     var m = { name: name, url: '', fit: 'contain', pageW: 1920, pageH: Math.round(1920 * r.h / r.w), zoom: 100, reload: 0 }, st = (more && more.style) || {};
     for (var k in more) if (k !== 'style') m[k] = more[k];
     return L('web', Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h), st, m);
+  }
+  function wxl(kind, r, more) {
+    var m = kind === 'radar' ? { name: 'Radar: ' + VIEW_NAMES[more.view], loop: 60, speed: 500, warnings: true, legend: true, miles: 100, lat: 36.12, lon: -84.2 } : { name: 'Severe weather outlook' };
+    for (var k in more) m[k] = more[k];
+    return L(kind, Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h), {}, m);
   }
   // A strip across the top: the center's name, the date and the time (drawn last, above the pages)
   function strip(o) {

@@ -2,8 +2,9 @@
 
 Digital signage and emergency alerts for the Emergency Communications Center's screens: designed slides,
 pictures, videos, announcements, web pages, upcoming calendar events, QR codes, a clock, countdowns to a date and
-time, live video (an SDI feed through a USB capture box, or an encoder's stream) and emergency alerts (National
-Weather Service, any CAP feed, or alerting systems that push webhooks). Alerts always show above everything else.
+time, live video (an SDI feed through a USB capture box, or an encoder's stream), weather radar loops and severe
+weather outlooks (NOAA), and emergency alerts (National Weather Service, any CAP feed, or alerting systems that push
+webhooks). Alerts always show above everything else.
 
 It's one small Node.js program with no packages to install. Screens are plain web browsers.
 
@@ -16,6 +17,7 @@ NWS / CAP feeds ◄────────── signage tool                  
 alerting system ─ webhook ► signage tool                         (pushed alerts)
 calendar feeds (iCal) ◄──── signage tool                         (read every 15 minutes)
 JSON data sources ◄──────── signage tool                         (read only while a screen shows a data tile)
+NOAA radar, NWS, SPC ◄───── signage tool                         (read only while a screen shows radar/outlooks)
 dashboards, web pages ◄──── screens (web page layers, iframes)   (loaded by the screen's own browser)
 ```
 
@@ -39,7 +41,7 @@ in git (see `.gitignore`): back up `config.json` and `data/` to move the tool to
 ## 2. Content and scheduling
 `http://<this computer's IP>:8090/signage/admin`
   - **Slides:** designed slide, picture, video, web page (or published Google Slides), announcement (heading +
-    text, colors), calendar events, clock, **live video** or **countdown** (see section 5). Each slide can have
+    text, colors), calendar events, clock, **live video** or **countdown** (see section 6). Each slide can have
     its own length, days of the week, a time window (e.g. 07:00–19:00, overnight windows work too), and first/last
     dates. Videos play to the end unless a length is set. With no slide scheduled, screens show the clock.
   - **Designed slides** (*+ Designed slide…*): a 1920×1080 canvas.
@@ -129,7 +131,45 @@ everything.
     stamp is too old; *NO DATA* when it was never read.
   - Screens get only the values the slide's tiles pick out, every 15 seconds while the slide is on screen.
 
-## 5. Live video and countdowns
+## 5. Weather radar and severe weather outlooks
+A replacement for a weather wall: radar loops for the nation, the region, the state and the local area, with
+warnings outlined, and the Storm Prediction Center's outlook maps. Built for a wall: nothing pans or zooms, and every
+picture is made for the layer's exact box.
+
+- **Templates:** *Weather wall* (United States, Tennessee and local radar, and the Day 1 outlook) and *Radar:
+  national, regional, state, local*, each with the status strip.
+- **Weather radar layer:**
+  - *Area*: United States, Southeast (regional), Tennessee (state), Local (100 miles around Anderson County), or
+    *Custom* (a center latitude/longitude and a width in miles). The area always shows whole; a box of another shape
+    shows more around it. Counties and interstates show on the closer areas; Anderson County is outlined.
+  - *Loop*: latest only, 30 minutes, 1, 1½, 2 or 3 hours (up to 12 frames); *frame time* in ms (the newest frame
+    stays up four times as long, marked *LATEST*).
+  - *Warnings and watches* from the NWS (read once a minute): tornado (flashing outline), extreme wind, severe
+    thunderstorm, flash flood and snow squall warnings as their polygons; tornado and severe thunderstorm watches as
+    their counties (dashed). The legend lists what's in view, the color scale and the radar's source.
+- **Severe outlook layer:** SPC Day 1 and Day 2 (categorical, tornado, hail, wind), Day 3 (categorical,
+  probability) and Days 4–8, read every 10 minutes.
+- **Mission critical:** the radar comes from NOAA, with three backups, tried in order when one doesn't answer or
+  sends something that isn't a picture (a source that fails rests for 2 minutes):
+  1. NOAA nowCOAST (`nowcoast.noaa.gov`), the MRMS-based national mosaic, about every 4 minutes;
+  2. NOAA NCEP (`opengeo.ncep.noaa.gov`), the quality-controlled base reflectivity, about every 2 minutes;
+  3. NWS map services (`mapservices.weather.noaa.gov`);
+  4. Iowa State's NEXRAD mosaic (`mesonet.agron.iastate.edu`), every 5 minutes, unfiltered (some clutter).
+
+  The source shows in the corner (*backup* when it isn't the first). A source whose newest picture is over 20
+  minutes old is skipped. When the newest radar picture is over 10 minutes old the layer says so in a red banner
+  (*RADAR 14 MIN OLD*); when no source answers, the last loop stays up, still with the banner, or *RADAR
+  UNAVAILABLE* if there is none. *WARNINGS NOT UPDATING* shows when the NWS can't be read for 10 minutes.
+- **What's read:** only while a screen shows a slide with radar or an outlook (the screens ask every minute; the
+  tool reads NOAA at most once a minute per source and keeps the pictures, so ten screens cost the same as one). The
+  signage computer must reach `nowcoast.noaa.gov`, `opengeo.ncep.noaa.gov`, `mapservices.weather.noaa.gov`,
+  `mesonet.agron.iastate.edu`, `api.weather.gov` and `www.spc.noaa.gov` (https). The screens only talk to the tool.
+- **The map** (states, counties, interstates) is `weather-map.json`, made from the U.S. Census Bureau's 2024
+  cartographic boundary and road files (public domain) by `tools/make-weather-map.py`; the towns are in `weather.js`.
+- `GET /api/signage/admin/weather-status` (signed in) shows each source's newest picture, its last error and
+  whether it's resting.
+
+## 6. Live video and countdowns
 Content area → **Live video and countdowns**.
 
 **Live video** (a news channel, a camera, an EOC briefing) comes into this computer and goes to every screen as
@@ -175,7 +215,7 @@ Week), using each screen's own clock corrected to this computer's time. Past a d
 - a **countdown in a corner** over the slides: on or off, its date and time, a label, and how many minutes before
   the time it appears. It only shows while it's counting down.
 
-## 6. Emergency alerts
+## 7. Emergency alerts
 In the content area, *Emergency alerts* → On, then add sources:
 
 - *National Weather Service* (free, no key): a state (`TN`), county/zone codes (`TNC001`, `TNZ062`, from
@@ -220,10 +260,10 @@ In the content area, *Emergency alerts* → On, then add sources:
   included, and mutes the live video. Feed addresses and webhook secrets stay on the server; screens only get the
   alert text.
 
-## 7. Light on the computer
+## 8. Light on the computer
 Screens ask for the slide list once a minute and alerts every 15 seconds; pictures and videos are plain files.
-Nothing is fetched when no calendars or alert feeds are added, and data sources only while a screen shows a data
-tile. ffmpeg (live video) runs only while a screen shows
+Nothing is fetched when no calendars or alert feeds are added, data sources only while a screen shows a data
+tile, and weather only while a screen shows radar or an outlook (a few MB of pictures kept in memory). ffmpeg (live video) runs only while a screen shows
 the live video. `GET /health` answers `{"ok":true}` for monitoring.
 
 ## Testing
@@ -233,11 +273,15 @@ node test/run.js
 Runs the tool on a spare port against temporary data and checks sign-in, content and its cleaning, playlists,
 countdowns, designed slides, the live video stream (with ffmpeg's test pattern in place of a capture box, if
 ffmpeg is installed), the alert webhooks (CAP, the platform's own JSON, form fields, all clears, drills,
-restarts), web page and data tile layers (cleaning and limits), and data sources against a stand-in JSON server
+restarts), web page and data tile layers (cleaning and limits), data sources against a stand-in JSON server
 (values, lists, tokens kept on the server and never sent to screens, staleness, no reading while no screen shows a
-tile). With Playwright installed it also opens the player and the content area in Chromium: a design fills the
+tile), and weather against a stand-in NOAA (the area math, frames, warnings and watches placed on the map, the
+outlook, failover to the next source on an error page, staleness, every source down). With Playwright installed it also opens the player and the content area in Chromium: a design fills the
 screen, a countdown layer counts down, a quad view lays out four pages, a full-screen alert covers every layer and
-all four pages, data tiles show their values, colors and “stale”, and the pages run without script errors.
+all four pages, data tiles show their values, colors and “stale”, a radar layer loads its map and frames, plays
+the loop and outlines the warnings, and the pages run without script errors.
 
 ## Third-party files
 `public/vendor/` holds hls.js, qrcode-generator and four fonts, with their licenses (see `public/vendor/README.txt`).
+`weather-map.json` is made from U.S. Census Bureau TIGER/Line cartographic boundary and primary road files (public
+domain); radar, warnings and outlooks are NOAA/NWS products (public domain), read at run time, not stored in the repository.

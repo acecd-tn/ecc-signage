@@ -328,6 +328,7 @@
     Designer.open(s.design, { title: s.title || 'Designed slide', media, data: preview,
       sources: (content.dataSources || []).map(x => ({ id: x.id, name: x.name })),
       tilePreview: layers => api('data-preview', { method: 'POST', headers: H, body: JSON.stringify({ layers }) }).then(j => j.tiles),
+      weatherPreview: layers => api('weather-preview', { method: 'POST', headers: H, body: JSON.stringify({ layers }) }).then(j => j.layers),
       onDone: d => { s.design = d; draw(); } });
   }
   $('slides').addEventListener('click', e => {

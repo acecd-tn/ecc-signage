@@ -10,6 +10,7 @@
  *   published ICS link...). They stay on the server; screens only get the events.
  * - Data tiles (datasrc.js): JSON data sources read only while a screen shows a tile; addresses and tokens stay on the
  *   server, screens only get the values the tiles pick out.
+ * - Weather (weather.js): radar loops and SPC outlook maps as designed-slide layers, read only while a screen shows one.
  * - Emergency alerts (cap.js) are read from feeds, or pushed by an alerting platform to
  *   /api/signage/cap-webhook/<secret>: the only signage address worth opening to the internet (see README).
  */
@@ -20,13 +21,15 @@ const crypto = require('crypto');
 const { createCap } = require('./cap');
 const { createLive, URL_OK } = require('./live');
 const { createData } = require('./datasrc');
+const { createWeather } = require('./weather');
 
 const MEDIA_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
                     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
 const MAX_UPLOAD = 2 * 1024 * 1024 * 1024;          // 2 GB per file
 const TYPES = ['image', 'video', 'web', 'text', 'calendar', 'clock', 'live', 'countdown', 'design'];
 // Designed slides (public/design.js): a 1920x1080 canvas with a background and layers
-const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'shape', 'qr', 'web', 'tile'];
+const LAYER_KINDS = ['text', 'countdown', 'clock', 'image', 'video', 'live', 'events', 'shape', 'qr', 'web', 'tile', 'radar', 'outlook'];
+const RADAR_VIEWS = ['national', 'southeast', 'tennessee', 'local', 'custom'];
 // A web page's address (web page slides and layers, which screens load): http(s) only, never with a user name or
 // password in it, nor a query parameter that looks like a secret (use a data source's token for that instead)
 const SECRET_PARAM = /^(token|access_?token|auth_?token|api_?key|apikey|secret|client_?secret|password|passwd|pwd)$/i;
@@ -68,6 +71,12 @@ function cleanDesign(s) {
           fmt: ['number', 'duration', 'percent', 'fraction', 'text'].includes(l.fmt) ? l.fmt : 'number', decimals: num(l.decimals, 0, 3, 0), unit: txt(l.unit, 20),
           warn: numOrNull(l.warn, -1e12, 1e12), alarm: numOrNull(l.alarm, -1e12, 1e12), low: l.low === true,   // low: lower is worse
           listPath: txt(l.listPath, 200).trim(), listFields: txt(l.listFields, 200) } : {}),
+        ...(l.kind === 'radar' ? { view: RADAR_VIEWS.includes(l.view) ? l.view : 'local', label: txt(l.label, 80),
+          lat: numOrNull(l.lat, 18, 50) ?? 36.12, lon: numOrNull(l.lon, -130, -60) ?? -84.2, miles: num(l.miles, 10, 3000, 100),   // (custom view: its center and width)
+          loop: [0, 30, 60, 90, 120, 180].includes(Number(l.loop)) ? Number(l.loop) : 60, speed: num(l.speed, 150, 2000, 500),
+          warnings: l.warnings !== false, legend: l.legend !== false } : {}),
+        ...(l.kind === 'outlook' ? { day: ['1', '2', '3', '48'].includes(String(l.day)) ? String(l.day) : '1',
+          otype: ['cat', 'torn', 'hail', 'wind', 'prob'].includes(l.otype) ? l.otype : 'cat' } : {}),
         count: num(l.count, 1, 12, 4), groupDays: l.groupDays !== false,
         dark: hex(l.dark) || '#000000', light: l.light === '' ? '' : hex(l.light) || '#ffffff',   // (QR code; light '' = see-through)
         anim: ['none', 'fade', 'rise', 'zoom', 'left'].includes(l.anim) ? l.anim : 'none', delay: num(l.delay, 0, 5000, 0),
@@ -228,6 +237,7 @@ function createSignage(ctx) {
   let events = [], eventsAt = 0, eventsErr = {};
   // Data sources for data tiles (datasrc.js): read only while a screen shows a tile
   const data = createData({ sources: () => content.dataSources || [], fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log });
+  const weather = createWeather({ fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log, mapFile: ctx.weatherMap, testBase: process.env.SIGNAGE_WEATHER_TEST_BASE });
 
   function save(next) {
     fs.mkdirSync(dir, { recursive: true });
@@ -424,6 +434,13 @@ function createSignage(ctx) {
       const tiles = s ? s.design.layers.filter(l => l.kind === 'tile' && !l.hidden) : [];
       return json(res, 200, { now: Date.now(), tiles: tiles.length ? await data.values(tiles) : {} }), true;
     }
+    // Weather layers: radar loops and outlook maps for one designed slide, asked for every minute while it's on screen
+    if (p === '/api/signage/weather') {
+      const s = content.slides.find(x => x.id === String(url.searchParams.get('slide') || '') && x.type === 'design' && x.enabled);
+      const wl = s ? s.design.layers.filter(l => (l.kind === 'radar' || l.kind === 'outlook') && !l.hidden) : [];
+      return json(res, 200, { now: Date.now(), layers: wl.length ? await weather.values(wl) : {} }), true;
+    }
+    if (p.startsWith('/signage/wx/img/')) return weather.serve(res, p.slice('/signage/wx/img/'.length)), true;
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
     if (p === '/api/signage/alerts') return json(res, 200, { alerts: cap.forScreens() }), true;
     // Live video, for screens
@@ -481,6 +498,12 @@ function createSignage(ctx) {
         if (!src) return json(res, 200, { ok: false, message: 'Enter the JSON address (https://… or http://…), without a user name or password in it' }), true;
         return json(res, 200, await data.test(src)), true;
       }
+      if (route === 'weather-preview' && req.method === 'POST') {   // the designer: weather layers not saved yet
+        const b = await readBody(req, 200000);
+        const wl = cleanDesign({ layers: Array.isArray(b.layers) ? b.layers : [] }).layers.filter(l => l.kind === 'radar' || l.kind === 'outlook');
+        return json(res, 200, { now: Date.now(), layers: wl.length ? await weather.values(wl) : {} }), true;
+      }
+      if (route === 'weather-status' && req.method === 'GET') return json(res, 200, weather.status()), true;
       if (route === 'live-status' && req.method === 'GET') return json(res, 200, live.status()), true;
       if (route === 'live-frame' && req.method === 'GET') return json(res, 200, await live.frame()), true;
       if (route === 'live-devices' && req.method === 'GET') return json(res, 200, await live.devices()), true;
@@ -543,7 +566,7 @@ function createSignage(ctx) {
       return json(res, 404, { error: 'Not found' }), true;
     } catch (e) { return json(res, 400, { error: e.message }), true; }
   }
-  return { handle, stop: () => { data.stop(); live.stop('the tool is closing'); }, _test: { parseIcs, eventsBetween, onNow, clean } };
+  return { handle, stop: () => { data.stop(); weather.stop(); live.stop('the tool is closing'); }, _test: { parseIcs, eventsBetween, onNow, clean } };
 }
 
 

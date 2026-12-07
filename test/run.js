@@ -14,7 +14,64 @@ const ok = (c, m) => { if (c) passed++; else { failed++; console.log('FAIL ' + m
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => r(p)); }); });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
+// ---- a stand-in for NOAA (radar, warnings, outlooks): what each source answers is set by the tests (wx)
+const wx = { nowcoast: 'ok', ncep: 'ok', iem: 'ok', ua: '' };
+const wxSeen = [];
+function png(w, h, rgba) {
+  const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
+  const chunk = (t, d) => { const len = Buffer.alloc(4), td = Buffer.concat([Buffer.from(t), d]), c = Buffer.alloc(4); len.writeUInt32BE(d.length); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const raw = Buffer.alloc((w * 4 + 1) * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Buffer.from(rgba).copy(raw, y * (w * 4 + 1) + 1 + x * 4);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', require('zlib').deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const RADAR_PNG = png(8, 8, [0, 200, 0, 90]), SPC_PNG = png(8, 6, [240, 240, 200, 255]);
+function noaa(u, q, s2) {
+  const host = u.pathname.split('/')[1], req = (u.searchParams.get('request') || '').toLowerCase();
+  wxSeen.push(host + ' ' + (req || u.pathname.split('/').pop())); wx.ua = q.headers['user-agent'] || '';
+  const send = (code, type, body) => { s2.writeHead(code, { 'content-type': type }); s2.end(body); };
+  // time steps: nowCOAST every 4 minutes up to 3 minutes ago, NCEP every 2 minutes up to 14 minutes ago (old: "stale")
+  const steps = (last, step) => { const out = []; for (let t = last - 3 * 3600e3; t <= last; t += step) out.push(new Date(t).toISOString()); return out.join(','); };
+  const caps = (layer, last, step) => `<WMS_Capabilities><Capability><Layer><Layer><Name>${layer}</Name><Dimension name="time" units="ISO8601">${steps(last, step)}</Dimension></Layer></Layer></Capability></WMS_Capabilities>`;
+  const now = Math.floor(Date.now() / 60e3) * 60e3;
+  const map = mode => mode === 'ok' ? send(200, 'image/png', RADAR_PNG) : mode === 'xml' ? send(200, 'text/xml', '<ServiceExceptionReport><ServiceException>Layer not found</ServiceException></ServiceExceptionReport>') : send(500, 'text/plain', 'down');
+  if (host === 'nowcoast.noaa.gov') return req === 'getcapabilities' ? send(200, 'text/xml', caps('base_reflectivity_mosaic', now - 3 * 60e3, 4 * 60e3)) : map(wx.nowcoast);
+  if (host === 'opengeo.ncep.noaa.gov') return req === 'getcapabilities' ? send(200, 'text/xml', caps('conus_bref_qcd', now - 14 * 60e3, 2 * 60e3)) : map(wx.ncep);
+  if (host === 'mapservices.weather.noaa.gov') return send(200, 'application/json', '{"features":[]}');   // no time steps: skipped
+  if (host === 'mesonet.agron.iastate.edu') return map(wx.iem);
+  if (host === 'www.spc.noaa.gov') return /day1otlk\.png$/.test(u.pathname) ? send(200, 'image/png', SPC_PNG) : send(404, 'text/html', 'not found');
+  if (host === 'api.weather.gov') return send(200, 'application/geo+json', JSON.stringify({ features: [
+    // a tornado warning over Clinton, a tornado watch on Anderson and Knox counties, one that has ended, and one not shown
+    { geometry: { type: 'Polygon', coordinates: [[[-84.25, 36.05], [-84.05, 36.05], [-84.05, 36.18], [-84.25, 36.18], [-84.25, 36.05]]] }, properties: { event: 'Tornado Warning', ends: new Date(Date.now() + 1800e3).toISOString(), geocode: { SAME: ['047001'] } } },
+    { geometry: null, properties: { event: 'Tornado Watch', expires: new Date(Date.now() + 3600e3).toISOString(), geocode: { SAME: ['047001', '047093'] } } },
+    { geometry: { type: 'Polygon', coordinates: [[[-84.3, 36], [-84.2, 36], [-84.2, 36.1], [-84.3, 36]]] }, properties: { event: 'Severe Thunderstorm Warning', ends: new Date(Date.now() - 60e3).toISOString() } },
+    { geometry: null, properties: { event: 'Winter Storm Warning', geocode: { SAME: ['047001'] } } }] }));
+  send(404, 'text/plain', 'no');
+}
+
 async function main() {
+  // ---- weather: the area math and the frames picked (no network)
+  {
+    const W = require('../weather'), w0 = W.createWeather({ fetchWithTimeout: () => { throw new Error('no network in this test'); }, log: () => {} }), T = w0._test;
+    const bb = T.boxOf(T.viewOf({ view: 'tennessee' }), 960, 508), asp = (bb[2] - bb[0]) / (bb[3] - bb[1]);
+    ok(Math.abs(asp - 960 / 508) < 1e-4, 'radar: the area takes the layer’s shape');
+    const R = 6378137, mx = lon => lon * Math.PI / 180 * R, my = lat => Math.log(Math.tan((90 + lat) * Math.PI / 360)) * R, tn = T.viewOf({ view: 'tennessee' }).b;
+    const holds = b => b[0] <= mx(tn[0]) + 1 && b[2] >= mx(tn[2]) - 1 && b[1] <= my(tn[1]) + 1 && b[3] >= my(tn[3]) - 1;
+    ok(holds(bb) && holds(T.boxOf(T.viewOf({ view: 'tennessee' }), 1920, 300)) && holds(T.boxOf(T.viewOf({ view: 'tennessee' }), 500, 900)), 'radar: any box shape shows the whole state (more around it, never less)');
+    ok(JSON.stringify(T.sizeOf({ w: 3840, h: 2160 })) === '[1920,1080]' && JSON.stringify(T.sizeOf({ w: 960, h: 540 })) === '[960,540]', 'radar: pictures at most 1920×1080');
+    const cu = T.viewOf({ view: 'custom', lat: 36, lon: -84, miles: 99999 }); ok(cu.miles === 3000 && cu.cities === 4 && !cu.counties, 'custom area: width capped, fewer details when wide');
+    ok(T.viewOf({ view: 'nope' }).name === 'Anderson County area', 'unknown area: the local one');
+    const ts = []; for (let i = 0; i < 90; i++) ts.push(1e12 + i * 120e3);   // every 2 minutes for 3 hours
+    const p60 = T.pickTimes(ts, 60), p0 = T.pickTimes(ts, 0);
+    ok(p60[p60.length - 1] === ts[ts.length - 1] && p60.length <= 12 && p60.length >= 8 && p60[0] >= ts[ts.length - 1] - 60 * 60e3, 'radar loop: the newest frame, about an hour back, at most 12 (' + p60.length + ')');
+    ok(p0.length === 1 && p0[0] === ts[ts.length - 1], 'loop "latest only": one frame');
+    ok(T.pickTimes([], 60).length === 0, 'no time steps: no frames');
+    const svg = T.mapSvgs(T.viewOf({ view: 'local' }), T.boxOf(T.viewOf({ view: 'local' }), 960, 540), 960, 540);
+    ok(/^\/signage\/wx\/img\/[0-9a-f]{20}$/.test(svg.under) && /^\/signage\/wx\/img\/[0-9a-f]{20}$/.test(svg.over), 'map pictures: served by id');
+    let body = ''; w0.serve({ writeHead() {}, end(b) { body = String(b); } }, svg.over.split('/').pop());
+    const nums = (body.match(/M(-?[\d.]+) (-?[\d.]+)/g) || []).map(m => m.slice(1).split(' ').map(Number));
+    ok(body.length > 20000 && /Clinton/.test(body) && /Oak Ridge/.test(body) && nums.some(([x, y]) => x > 0 && x < 960 && y > 0 && y < 540), 'map lines and towns fall inside the picture (local)');
+    w0.stop();
+  }
   // ---- live video: picking a capture mode the device supports (Mac), and readable errors
   const { pickMode, explain } = require('../live');
   ok(JSON.stringify(pickMode(['Supported modes:', '  1280x720@[1.000000 30.000000]fps', '  640x480@[1.000000 30.000000]fps'])) === '{"size":"1280x720","rate":"30"}', 'FaceTime-style camera: 720p at 30');
@@ -29,6 +86,7 @@ async function main() {
     months: [{ month: '2026-10', pct15: 97.2 }, { month: '2026-11', pct15: 93.4, answered: 0.934 }] };
   stand = http.createServer((q, s2) => {
     const u = new URL(q.url, 'http://x'); hits[u.pathname] = (hits[u.pathname] || 0) + 1; seen.push({ path: u.pathname, auth: q.headers.authorization || '', key: q.headers['x-api-key'] || '' });
+    if (/^\/(nowcoast\.noaa\.gov|opengeo\.ncep\.noaa\.gov|mapservices\.weather\.noaa\.gov|mesonet\.agron\.iastate\.edu|api\.weather\.gov|www\.spc\.noaa\.gov)\//.test(u.pathname)) return noaa(u, q, s2);
     if (u.pathname === '/live.json') { s2.writeHead(200, { 'content-type': 'application/json' }); return s2.end(JSON.stringify(liveJson)); }
     if (u.pathname === '/old.json') { s2.writeHead(200, { 'content-type': 'application/json' }); return s2.end(JSON.stringify({ updated: '2020-01-01T00:00:00Z', n: 3 })); }
     if (u.pathname === '/keyed.json') { const okk = q.headers['x-api-key'] === 'k-123'; s2.writeHead(okk ? 200 : 403, { 'content-type': 'application/json' }); return s2.end(okk ? '{"n":5}' : '{}'); }
@@ -41,7 +99,7 @@ async function main() {
   const port = await freePort();
   fs.writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port, dataDir: path.join(tmp, 'data') }));
   const start = () => {
-    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000', SIGNAGE_DATA_WATCH_MS: '2000' } });
+    child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js'), '--config=' + path.join(tmp, 'config.json')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SIGNAGE_LIVE_TEST_INPUT: 'lavfi', SIGNAGE_LIVE_IDLE_MS: '6000', SIGNAGE_DATA_WATCH_MS: '2000', SIGNAGE_WEATHER_TEST_BASE: SB } });
     child.stdout.on('data', d => process.env.VERBOSE && process.stdout.write(d)); child.stderr.on('data', d => process.stderr.write(d));
   };
   const base = 'http://127.0.0.1:' + port;
@@ -327,7 +385,7 @@ async function main() {
     const txt = await ad.evaluate(() => document.body.innerText);
     ok(!/SRP|dashboard|ProPresenter|Planning Center|(?<!Weather )service/i.test(txt) && /Emergency alerts/.test(txt) && /Countdown in a corner/.test(txt), 'content area: no SRP, dashboard or service settings');
     await ad.click('.slide [data-edit]'); await ad.click('[data-design]'); await ad.waitForSelector('.dze');
-    ok(await ad.evaluate(() => [...document.querySelectorAll('.dze-add button')].map(b => b.textContent).join()) === 'Text,Countdown,Clock,Picture,Video,Live video,Calendar events,QR code,Shape,Web page,Data tile', 'designer: layer kinds without service times');
+    ok(await ad.evaluate(() => [...document.querySelectorAll('.dze-add button')].map(b => b.textContent).join()) === 'Text,Countdown,Clock,Picture,Video,Live video,Calendar events,QR code,Shape,Web page,Data tile,Weather radar,Severe outlook', 'designer: layer kinds without service times');
     await ad.click('[data-cancel]');
     await ad.click('[data-add="design"]'); await ad.waitForSelector('.dze-tpl .t');
     // the templates' names and wording (not the sample calendar events, whose day names change)
@@ -368,6 +426,67 @@ async function main() {
     ok(!aerr.length, 'content area: no script errors ' + aerr.join('; '));
     await br.close();
   } else console.log('(Playwright not installed: the in-browser checks were skipped)');
+
+  // ---- weather: radar loops (with failover between sources), warnings and outlooks, through the server
+  {
+    const before = (await call('/api/signage/admin/content')).j.content;
+    const radarA = { id: 'ra', kind: 'radar', view: 'local', x: 0, y: 0, w: 960, h: 540, loop: 60, speed: 300, warnings: true, legend: true, style: {} };
+    const olA = { id: 'oa', kind: 'outlook', day: 1, otype: 'nope', x: 960, y: 0, w: 960, h: 540, style: {} };
+    const wxSlide = { id: 'wx', type: 'design', seconds: 60, design: { bg: { kind: 'color', color: '#000000' }, layers: [radarA, olA, { ...radarA, id: 'rh', hidden: true }] } };
+    r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify({ ...before, slides: [wxSlide, { ...wxSlide, id: 'wxoff', enabled: false }] }) });
+    const sl = r.j.content.slides[0].design.layers;
+    ok(sl[0].view === 'local' && sl[0].loop === 60 && sl[0].speed === 300 && sl[1].day === '1' && sl[1].otype === 'cat', 'weather layers saved (an unknown outlook map: categorical)');
+    const t0 = Date.now(); r = await call('/api/signage/weather?slide=wx'); const took = Date.now() - t0;
+    const ra = r.j.layers.ra, oa = r.j.layers.oa;
+    ok(r.code === 200 && ra && oa && !r.j.layers.rh, 'weather for a slide: its visible radar and outlook layers (' + took + ' ms)');
+    ok(ra.source === 'NOAA nowCOAST' && !ra.fallback && !ra.stale && ra.ageMin <= 4 && ra.frames.length >= 8 && ra.frames.length <= 12, 'radar: nowCOAST first, fresh, an hour of frames (' + ra.frames.length + ', ' + ra.ageMin + ' min old)');
+    ok(ra.frames.every((f, i) => i === 0 || f.t > ra.frames[i - 1].t) && ra.frames[ra.frames.length - 1].t === ra.newest, 'radar frames: oldest to newest');
+    const wn = ra.warnings.map(x => x.event).sort().join();
+    ok(wn === 'Tornado Warning,Tornado Watch' && ra.counts['Tornado Warning'] === 1 && ra.counts['Tornado Watch'] === 1 && ra.warningsOk, 'warnings: the tornado warning and watch; not the ended one or other kinds');
+    const tw = ra.warnings.find(x => x.event === 'Tornado Warning'), pts = (tw.d.match(/[ML](-?[\d.]+) (-?[\d.]+)/g) || []).map(m => m.slice(1).split(' ').map(Number));
+    ok(pts.length >= 4 && pts.every(([x, y]) => x > 380 && x < 600 && y > 160 && y < 380), 'tornado warning drawn over Clinton, near the middle of the local map');
+    ok(ra.warnings.find(x => x.watch).d.split('M').length - 1 >= 2, 'tornado watch: its counties shaded');
+    ok(oa.title === 'Day 1 convective outlook' && /^\/signage\/wx\/img\/[0-9a-f]{20}\?t=\d+$/.test(oa.src) && !oa.err, 'outlook: the SPC map, served by the tool');
+    ok(wx.ua === 'ECC-signage/1.0 (weather wall)', 'NOAA asked with the tool’s own name (User-Agent), nothing personal');
+    let pic = await fetch(base + ra.frames[0].src); ok(pic.status === 200 && pic.headers.get('content-type') === 'image/png' && (await pic.arrayBuffer()).byteLength === RADAR_PNG.length, 'a radar frame is served');
+    pic = await fetch(base + ra.map.over); const ov = await pic.text(); ok(pic.headers.get('content-type') === 'image/svg+xml' && /Clinton/.test(ov) && ov.length > 20000, 'the map’s lines and towns are served');
+    ok((await fetch(base + '/signage/wx/img/..%2Fconfig.json')).status === 404 && (await fetch(base + '/signage/wx/img/0123456789abcdef0123')).status === 404, 'pictures: only cached ones, by id');
+    ok(JSON.stringify((await call('/api/signage/weather?slide=wxoff')).j.layers) === '{}' && JSON.stringify((await call('/api/signage/weather?slide=nope')).j.layers) === '{}', 'weather: nothing for a turned-off or unknown slide');
+    const n0 = wxSeen.length; await call('/api/signage/weather?slide=wx'); ok(wxSeen.length === n0, 'asked again within a minute: nothing re-read from NOAA');
+    if (pw) {
+      const br = await pw.chromium.launch(), pg = await br.newPage({ viewport: { width: 1280, height: 720 } }), errs = []; pg.on('pageerror', e => errs.push(e.message));
+      await pg.goto(base + '/signage');
+      await pg.waitForFunction(() => { const t = document.querySelector('.layer.on .wx-time'); const o = document.querySelector('.layer.on .dz-ol img'); return t && t.textContent && o && o.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
+      await pg.waitForTimeout(1200);
+      const st = await pg.evaluate(() => { const b = document.querySelector('.layer.on .dz-wx'); if (!b) return null; const imgs = [...b.querySelectorAll('img')];
+        return { loaded: imgs.filter(i => i.naturalWidth > 0).length, imgs: imgs.length, shown: imgs.filter(i => i.closest('.wx-fr') && getComputedStyle(i).visibility === 'visible').length,
+          paths: b.querySelectorAll('svg path').length, tor: b.querySelectorAll('svg path.tor').length, legend: b.querySelector('.wx-ft').textContent, banner: b.querySelector('.wx-ban').textContent,
+          title: b.querySelector('.wx-t').textContent, bgs: imgs.map(i => getComputedStyle(i).backgroundColor) }; });
+      ok(st && st.imgs >= 10 && st.loaded === st.imgs && st.shown === 1, 'radar on a screen: the map and every frame load, one frame at a time (' + (st && st.loaded) + '/' + (st && st.imgs) + ')');
+      ok(st && st.bgs.every(c => c === 'rgba(0, 0, 0, 0)'), 'radar pictures are see-through (the land shows under the radar)');
+      ok(st && st.paths === 2 && st.tor === 1 && /1 Tornado Warning/.test(st.legend) && /1 Tornado Watch/.test(st.legend) && /NOAA nowCOAST/.test(st.legend) && !st.banner && /Anderson County area/i.test(st.title), 'radar on a screen: warnings outlined, the legend, no banner');
+      const seen2 = new Set(); for (let i = 0; i < 12; i++) { seen2.add(await pg.evaluate(() => document.querySelector('.layer.on .wx-time').textContent)); await pg.waitForTimeout(250); }
+      ok(seen2.size >= 3, 'radar on a screen: the loop plays (' + seen2.size + ' frame times seen)');
+      ok(!errs.length, 'radar on a screen: no script errors ' + errs.join('; '));
+      await br.close();
+    }
+    // nowCOAST answers with an error page instead of a picture: the next source (NCEP, older: stale)
+    wx.nowcoast = 'xml';
+    r = await call('/api/signage/admin/weather-preview', { method: 'POST', headers: A, body: JSON.stringify({ layers: [{ ...radarA, id: 'rb', w: 800, h: 450 }] }) });
+    const rb = r.j.layers.rb;
+    ok(rb.source === 'NOAA NCEP' && rb.fallback && rb.frames.length >= 8 && !rb.failed, 'radar: nowCOAST sends an error page, NCEP is used (marked backup)');
+    ok(rb.stale && rb.ageMin >= 13, 'radar: NCEP’s newest is 14 minutes old: stale (' + rb.ageMin + ' min)');
+    const stt = (await call('/api/signage/admin/weather-status')).j;
+    ok(stt.sources[0].resting && /not a picture/.test(stt.sources[0].err), 'weather status: nowCOAST resting, with its error');
+    // every source down: a new area has no radar; an area shown before keeps its last loop, marked failed
+    wx.ncep = 'down'; wx.iem = 'down';
+    r = await call('/api/signage/admin/weather-preview', { method: 'POST', headers: A, body: JSON.stringify({ layers: [{ ...radarA, id: 'rc', w: 700, h: 400 }, { ...radarA, id: 'rd' }] }) });
+    ok(r.j.layers.rc.failed && !r.j.layers.rc.frames.length && r.j.layers.rc.stale, 'every source down: no radar, and it says so');
+    ok(r.j.layers.rd.failed && r.j.layers.rd.frames.length >= 8 && r.j.layers.rd.source === 'NOAA nowCOAST', 'every source down: an area shown before keeps its last loop, marked');
+    ok((await call('/api/signage/weather?slide=wx', { headers: {} })).code === 200 && (await fetch(base + '/api/signage/admin/weather-preview', { method: 'POST', headers: A, body: '{}' })).status === 401, 'weather preview needs sign-in');
+    wx.nowcoast = wx.ncep = wx.iem = 'ok';
+    await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify(before) });
+  }
 
   // re-saving keeps the secrets
   const cur = (await call('/api/signage/admin/content')).j.content;

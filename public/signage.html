@@ -297,6 +297,19 @@
     x.send();
   }
   setInterval(function () { var a = designs[front]; if (a && a.hasTiles && current && current.type === 'design') loadTiles(current.id, a); }, 15e3);
+  // Radar loops and outlook maps: the server reads NOAA (at most once a minute) while a slide with them is on screen
+  var wxCache = {};
+  function loadWeather(id, api) {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/signage/weather?slide=' + encodeURIComponent(id));
+    x.onload = function () {
+      var j; try { j = JSON.parse(x.responseText); } catch (e) { return; }
+      wxCache[id] = j.layers || {};
+      if (api && current && current.id === id) api.weather(wxCache[id]);
+    };
+    x.send();
+  }
+  setInterval(function () { var a = designs[front]; if (a && a.hasWeather && current && current.type === 'design') loadWeather(current.id, a); }, 60e3);
 
   function load() {
     var x = new XMLHttpRequest();
@@ -368,10 +381,11 @@
     };
     var dw = el.querySelector('[data-design]');
     if (dw && window.SignageDesign) {
-      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, tiles: tileCache[s.id], live: function (box, snd) { return Live(box, snd); } });
+      var api = window.SignageDesign.render(s.design || {}, { data: data, remaining: remaining, tiles: tileCache[s.id], weather: wxCache[s.id], live: function (box, snd) { return Live(box, snd); } });
       window.SignageDesign.fitInto(api, dw);
       designs[back] = api; lives[back] = { mute: api.mute, destroy: api.destroy };
       if (api.hasTiles) loadTiles(s.id, api);
+      if (api.hasWeather) loadWeather(s.id, api);
       show(); timer = setTimeout(next, secs); return;
     }
     var lw = el.querySelector('[data-live]');

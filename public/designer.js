@@ -94,7 +94,9 @@
     shape: { w: 700, h: 320, style: { bg: '#000000', bgOpacity: 55, radius: 24 } },
     qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } },
     web: { w: 960, h: 540, url: '', fit: 'contain', pageW: 1920, pageH: 1080, zoom: 100, reload: 0, style: {} },
-    tile: { w: 440, h: 300, label: 'Active calls', fmt: 'number', path: '', source: '', style: { size: 130, weight: 800, bg: '#111827', radius: 20, padding: 32 } }
+    tile: { w: 440, h: 300, label: 'Active calls', fmt: 'number', path: '', source: '', style: { size: 130, weight: 800, bg: '#111827', radius: 20, padding: 32 } },
+    radar: { w: 960, h: 540, view: 'tennessee', loop: 60, speed: 500, warnings: true, legend: true, lat: 36.12, lon: -84.2, miles: 100, style: {} },
+    outlook: { w: 960, h: 540, day: '1', otype: 'cat', style: {} }
   };
   // A web page's address the server keeps (the same check as signage.js): https or http, no sign-in details in it
   function pageUrlProblem(u) {
@@ -120,6 +122,18 @@
       opts.tilePreview(tl).then(function (v) { tileVals = v || {}; if (api && api.tiles) api.tiles(tileVals); }, function () {});
     }
     var tileIv = setInterval(refreshTiles, 15e3);
+    // radar and outlooks: the real pictures (the server makes them for each layer's size), when a layer's area or size
+    // changes and every minute
+    var wxVals = {}, wxKey = '', wxBusy = false;
+    function wxLayers() { return d.layers.filter(function (x) { return x.kind === 'radar' || x.kind === 'outlook'; }); }
+    function refreshWeather(force) {
+      var wl = wxLayers(); if (!opts.weatherPreview || !wl.length || wxBusy) return;
+      var key = JSON.stringify(wl.map(function (x) { return [x.id, x.kind, x.view, x.lat, x.lon, x.miles, x.loop, x.warnings, x.day, x.otype, x.w, x.h]; }));
+      if (!force && key === wxKey) return;
+      wxKey = key; wxBusy = true;
+      opts.weatherPreview(wl).then(function (v) { wxBusy = false; wxVals = v || {}; if (api && api.weather) api.weather(wxVals); }, function () { wxBusy = false; });
+    }
+    var wxIv = setInterval(function () { refreshWeather(false); }, 1500), wxIv2 = setInterval(function () { refreshWeather(true); }, 60e3);
 
     var m = document.createElement('div'); m.className = 'dze';
     m.innerHTML = '<div class="dze-top"><h2>' + esc(opts.title || 'Designed slide') + '</h2><span class="muted" style="font-size:.85rem">Add:</span><div class="dze-add"></div><span class="sp"></span>' +
@@ -138,7 +152,7 @@
     function draw() {
       if (api) api.destroy();
       stage.innerHTML = '';
-      api = SD().render(d, playing ? { data: data, tiles: tileVals } : { editor: true, data: data, tiles: tileVals });   // (countdowns: this computer's clock)
+      api = SD().render(d, playing ? { data: data, tiles: tileVals, weather: wxVals } : { editor: true, data: data, tiles: tileVals, weather: wxVals });   // (countdowns: this computer's clock)
       SD().fitInto(api, stage);
       stage.appendChild(over); syncOver(); drawOver();
     }
@@ -225,7 +239,7 @@
     function addLayer(kind) {
       push();
       var n = NEW[kind] || {}, l = SD().newLayer(kind, Math.round((W - n.w) / 2), Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
-      ['text', 'at', 'format', 'count', 'url', 'fit', 'pageW', 'pageH', 'zoom', 'reload', 'label', 'fmt', 'path', 'source'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      ['text', 'at', 'format', 'count', 'url', 'fit', 'pageW', 'pageH', 'zoom', 'reload', 'label', 'fmt', 'path', 'source', 'view', 'loop', 'speed', 'warnings', 'legend', 'lat', 'lon', 'miles', 'day', 'otype'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
       if (kind === 'tile' && !l.source && sources.length) l.source = sources[0].id;
       if (kind === 'qr') l.light = '';   // (on the white box)
       if ((kind === 'image' || kind === 'video') && !l.media) { var first = mediaList.filter(function (x) { return x.type === (kind === 'image' ? 'image' : 'video'); })[0]; if (first) l.media = first.name; }
@@ -294,6 +308,23 @@
             f('Reload every (minutes, 0 = never)', input('l.reload', 'number', ' min="0" max="1440"'), true) +
             '<p class="muted w" style="font-size:.8rem;margin:0">The page loads on the screens (here it’s a placeholder). A full-size dashboard as a quarter tile: 1920 × 1080, scaled to fit. Some sites refuse to be shown inside another page (X-Frame-Options or frame-ancestors): they stay blank.</p>';
         }
+        if (k === 'radar') {
+          h += f('Area', select2('l.view', [['national', 'United States'], ['southeast', 'Southeast (regional)'], ['tennessee', 'Tennessee (state)'], ['local', 'Local: 100 miles around Anderson County'], ['custom', 'Custom: a center and a width']]), true) +
+            (l.view === 'custom' ? f('Center latitude', input('l.lat', 'number', ' min="18" max="50" step="0.01"')) + f('Center longitude', input('l.lon', 'number', ' min="-130" max="-60" step="0.01"')) +
+              f('Width (miles)', input('l.miles', 'number', ' min="10" max="3000" step="10"'), true) : '') +
+            f('Title (blank = the area’s name)', input('l.label', 'text', ' maxlength="80"'), true) +
+            f('Loop', select2('l.loop', [[0, 'Latest picture only'], [30, '30 minutes'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours']])) +
+            f('Frame time (ms)', input('l.speed', 'number', ' min="150" max="2000" step="50"')) +
+            chk('l.warnings', 'Warnings and watches (NWS)') + chk('l.legend', 'Legend: warnings in view, colors, source') +
+            '<p class="muted w" style="font-size:.8rem;margin:0">NOAA’s radar mosaic, made for this box’s size. If NOAA nowCOAST doesn’t answer, the next source is used (NCEP, then NWS map services, then Iowa State); the source shows in the corner. A red banner shows when the newest picture is over 10 minutes old.</p>';
+        }
+        if (k === 'outlook') {
+          var days = [['1', 'Day 1 (today)'], ['2', 'Day 2 (tomorrow)'], ['3', 'Day 3'], ['48', 'Days 4–8']];
+          var types = String(l.day) === '48' ? [['prob', 'Severe weather probability']] : String(l.day) === '3' ? [['cat', 'Categorical (risk levels)'], ['prob', 'Severe weather probability']]
+            : [['cat', 'Categorical (risk levels)'], ['torn', 'Tornado probability'], ['hail', 'Hail probability'], ['wind', 'Wind probability']];
+          h += f('Day', select2('l.day', days)) + f('Map', select2('l.otype', types)) +
+            '<p class="muted w" style="font-size:.8rem;margin:0">The Storm Prediction Center’s outlook map, read every 10 minutes.</p>';
+        }
         if (k === 'tile') {
           h += f('Label', input('l.label'), true) +
             f('Data source', select2('l.source', [['', sources.length ? '— choose —' : '— add one under Data sources —']].concat(sources.map(function (x) { return [x.id, x.name || x.id]; }))), true) +
@@ -307,7 +338,7 @@
             '<p class="muted w" style="font-size:.8rem;margin:0">The test button under Data sources lists the paths. Paths: dots between names, numbers for list items (-1 = the last). “Stale” shows when the source hasn’t updated in its set time.</p>';
         }
         h += '</div>';
-        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr' && k !== 'web') {
+        if (k !== 'image' && k !== 'video' && k !== 'live' && k !== 'shape' && k !== 'qr' && k !== 'web' && k !== 'radar' && k !== 'outlook') {
           h += '<h3>Text style</h3><div class="dze-g">' + f('Font', select2('l.style.font', Object.keys(SD().FONTS).map(function (n) { return [n, n]; })), true) +
             f('Size', input('l.style.size', 'number', ' min="8" max="600"')) + f('Weight', select2('l.style.weight', [[300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold'], [900, 'Black']])) +
             f('Color', color('l.style.color')) + f('Line height (%)', input('l.style.lineHeight', 'number', ' min="70" max="250"')) +
@@ -327,7 +358,9 @@
       }
       h += '<h3>Layers (top first)</h3><div class="dze-layers">' + d.layers.slice().reverse().map(function (x) {
         var nm = x.kind === 'text' || x.kind === 'qr' ? (x.text || '').split('\n')[0] : x.kind === 'countdown' ? (x.at ? x.at.replace('T', ' ') : 'no date set') : x.kind === 'image' || x.kind === 'video' ? (x.media || '—') :
-          x.kind === 'web' ? (x.name || '') + (x.url ? ' · ' + x.url.replace(/^https?:\/\//, '').split(/[\/?#]/)[0] : ' · no address') : x.kind === 'tile' ? (x.label || x.path || '') : x.name || '';
+          x.kind === 'web' ? (x.name || '') + (x.url ? ' · ' + x.url.replace(/^https?:\/\//, '').split(/[\/?#]/)[0] : ' · no address') : x.kind === 'tile' ? (x.label || x.path || '') :
+          x.kind === 'radar' ? (x.label || { national: 'United States', southeast: 'Southeast', tennessee: 'Tennessee', local: 'Local', custom: 'Custom area' }[x.view] || '') :
+          x.kind === 'outlook' ? 'Day ' + (String(x.day) === '48' ? '4–8' : x.day || 1) : x.name || '';
         return '<div class="dze-lr' + (x.id === sel ? ' on' : '') + (x.hidden ? ' off' : '') + '" data-l="' + esc(x.id) + '"><span class="k">' + esc(SD().KINDS[x.kind]) + '</span><span class="n">' + esc(nm) + '</span>' +
           '<button type="button" data-act="hide" title="' + (x.hidden ? 'Show' : 'Hide') + '">' + (x.hidden ? '◌' : '●') + '</button><button type="button" data-act="up" title="Bring forward">↑</button>' +
           '<button type="button" data-act="down" title="Send backward">↓</button><button type="button" data-act="dup" title="Duplicate (Ctrl+D)">⧉</button><button type="button" data-act="del" title="Delete (Del)">✕</button></div>';
@@ -383,11 +416,11 @@
     $('[data-play]', m).onclick = function () {
       clearTimeout(playing); playing = setTimeout(function () { playing = null; draw(); }, 6000); draw();
     };
-    function close() { clearTimeout(playing); clearInterval(tileIv); clearTimeout(tileTimer); if (api) api.destroy(); if (ro) ro.disconnect(); clearInterval(tk); document.removeEventListener('keydown', key); m.remove(); document.body.style.overflow = ''; }
+    function close() { clearTimeout(playing); clearInterval(tileIv); clearInterval(wxIv); clearInterval(wxIv2); clearTimeout(tileTimer); if (api) api.destroy(); if (ro) ro.disconnect(); clearInterval(tk); document.removeEventListener('keydown', key); m.remove(); document.body.style.overflow = ''; }
     $('[data-cancel]', m).onclick = function () { if (JSON.stringify(d) !== start && !confirm('Leave the designer without keeping the changes?')) return; close(); };
     $('[data-done]', m).onclick = function () { var out = clone(d); close(); if (opts.onDone) opts.onDone(out); };
     var tk = setInterval(function () { if (api) api.tick(); }, 1000);
-    draw(); panel(); refreshTiles();
+    draw(); panel(); refreshTiles(); refreshWeather(true);
     return { close: close };
   }
 
