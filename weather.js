@@ -317,7 +317,7 @@ function createWeather({ fetchWithTimeout, log, mapFile, testBase }) {
   }
 
   // What a slide's weather layers show: { layerId: {...} }
-  async function values(layers) {
+  async function values(layers, pin) {
     const out = {}, list = layers.filter(l => l.kind === 'radar' || l.kind === 'outlook');
     if (list.some(l => l.kind === 'radar' && l.warnings !== false)) await Promise.race([readAlerts(), new Promise(r => setTimeout(r, 8000))]);
     await Promise.all(list.map(async l => {
@@ -326,9 +326,12 @@ function createWeather({ fetchWithTimeout, log, mapFile, testBase }) {
         const v = viewOf(l), [w, h] = sizeOf(l), bbA = boxOf(v, w, h);
         const r = await radar(l), now = Date.now();
         const wn = l.warnings !== false ? warningsFor(bbA, w, h) : { list: [], counts: {} };
+        // the center's pin: where it falls in this picture (none when it's outside)
+        let at = null;
+        if (pin && l.pin !== false) { const P = projector(bbA, w, h), [px, py] = merc(pin.lon, pin.lat), x = P.px(px), y = P.py(py); if (x >= 0 && x <= w && y >= 0 && y <= h) at = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, label: pin.label || '' }; }
         out[l.id] = { kind: 'radar', title: l.label || v.name, w, h, map: mapSvgs(v, bbA, w, h), ...r,
           ageMin: r.newest ? Math.floor((now - r.newest) / 60e3) : null, stale: !r.newest || now - r.newest > STALE_MIN * 60e3,
-          warnings: wn.list, counts: wn.counts, warningsOk: l.warnings === false || (!!alerts.okAt && now - alerts.okAt < 10 * 60e3) };
+          warnings: wn.list, counts: wn.counts, pin: at, warningsOk: l.warnings === false || (!!alerts.okAt && now - alerts.okAt < 10 * 60e3) };
       } catch (e) { out[l.id] = { kind: l.kind, err: e.message, frames: [] }; }
     }));
     return out;

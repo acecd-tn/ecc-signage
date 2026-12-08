@@ -147,6 +147,9 @@ picture is made for the layer's exact box.
   - *Warnings and watches* from the NWS (read once a minute): tornado (flashing outline), extreme wind, severe
     thunderstorm, flash flood and snow squall warnings as their polygons; tornado and severe thunderstorm watches as
     their counties (dashed). The legend lists what's in view, the color scale and the radar's source.
+  - *Pin where the center is* (on by default): a map pin with a pulsing ring and a label on the center's location.
+    Set the location once under **Display** (latitude, longitude, label; blank latitude = no pin). Pasting a
+    "36.1035, -84.1320" pair from a map into the latitude box fills both.
 - **Severe outlook layer:** SPC Day 1 and Day 2 (categorical, tornado, hail, wind), Day 3 (categorical,
   probability) and Days 4–8, read every 10 minutes.
 - **Mission critical:** the radar comes from NOAA, with three backups, tried in order when one doesn't answer or

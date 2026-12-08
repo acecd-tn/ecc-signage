@@ -103,6 +103,10 @@
       '.dz-wx .wx-ban{position:absolute;left:50%;top:2.2em;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.3em;text-shadow:none}' +
       '.dz-wx .wx-ban span{background:#b91c1c;color:#fff;padding:.25em .7em;border-radius:.3em;letter-spacing:.06em;font-size:1.1em;box-shadow:0 4px 18px rgba(0,0,0,.6)}' +
       '.dz-wx .wx-ban span.lo{background:#92400e;font-size:.8em}.dz-wx .wx-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9aa4b2}' +
+      '.dz-wx .wx-pin{position:absolute;width:0;height:0;display:none;z-index:1}.dz-wx .wx-pin svg{position:absolute;left:-.75em;top:-2.1em;width:1.5em;height:2.1em;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.8))}' +
+      '.dz-wx .wx-pin i{position:absolute;left:-1em;top:-1em;width:2em;height:2em;border-radius:50%;border:.16em solid #fff;animation:dzPin 2s ease-out infinite}' +
+      '.dz-wx .wx-pin b{position:absolute;left:.85em;top:-2.05em;font-size:.72em;font-weight:800;letter-spacing:.06em;background:#1d4ed8;color:#fff;padding:.12em .45em;border-radius:.3em;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.6);text-shadow:none}' +
+      '@keyframes dzPin{from{transform:scale(.25);opacity:1}to{transform:scale(1.5);opacity:0}}' +
       '.dz-wx .tor{animation:dzTor .8s ease-in-out infinite alternate}@keyframes dzTor{to{stroke-opacity:.2}}' +
       '.dz-ol{position:relative;width:100%;height:100%;background:#fff;overflow:hidden}.dz-ol img{width:100%;height:100%;object-fit:contain;display:block}' +
       '.dz-ol .wx-ban{position:absolute;right:.5em;bottom:.5em;font:800 22px Inter,system-ui,sans-serif;background:#92400e;color:#fff;padding:.2em .6em;border-radius:.3em}' +
@@ -180,10 +184,12 @@
     var w = l.w || 960, h = l.h || 540, still = opts.still;
     var root = el('div', 'font-size:' + Math.max(16, Math.min(40, Math.round(Math.sqrt(w * h) / 30))) + 'px', 'dz-wx');
     var under = el('img'), fr = el('div', '', 'wx-fr'), over = el('img'), ns = 'http://www.w3.org/2000/svg', ws = document.createElementNS(ns, 'svg');
-    var hd = el('div', '', 'wx-hd'), ft = el('div', '', 'wx-ft'), ban = el('div', '', 'wx-ban'), msg = el('div', '', 'wx-msg');
+    var hd = el('div', '', 'wx-hd'), ft = el('div', '', 'wx-ft'), ban = el('div', '', 'wx-ban'), msg = el('div', '', 'wx-msg'), pin = el('div', '', 'wx-pin');
+    // the center's pin: a map marker with a pulsing ring, its tip on the spot
+    pin.innerHTML = '<i></i><svg viewBox="0 0 30 42"><path d="M15 41C15 41 2 25 2 15a13 13 0 0 1 26 0c0 10-13 26-13 26z" fill="#fff" stroke="#0b1220" stroke-width="2.5"/><circle cx="15" cy="15" r="5.5" fill="#1d4ed8"/></svg><b></b>';
     under.alt = over.alt = ''; ws.setAttribute('preserveAspectRatio', 'none');
     hd.innerHTML = '<span class="wx-t"></span><span class="wx-dots"></span><span class="wx-time"></span>';
-    root.appendChild(under); root.appendChild(fr); root.appendChild(over); root.appendChild(ws); root.appendChild(hd); root.appendChild(ft); root.appendChild(ban); root.appendChild(msg);
+    root.appendChild(under); root.appendChild(fr); root.appendChild(over); root.appendChild(ws); root.appendChild(pin); root.appendChild(hd); root.appendChild(ft); root.appendChild(ban); root.appendChild(msg);
     var title = hd.firstChild, dots = hd.childNodes[1], time = hd.childNodes[2];
     var frames = [], cur = -1, timer = null, speed = l.speed || 500, last = '';
     title.textContent = l.label || VIEW_NAMES[l.view] || 'Radar';
@@ -230,6 +236,10 @@
         return '<path d="' + x.d + '" fill="' + x.color + '" fill-opacity="' + (x.watch ? '.13' : '.2') + '" stroke="' + x.color + '" stroke-width="' + (x.watch ? sw * 0.7 : sw).toFixed(1) +
           '" stroke-linejoin="round"' + (x.watch ? ' stroke-dasharray="' + (sw * 3).toFixed(1) + ' ' + (sw * 2).toFixed(1) + '"' : '') + (x.event === 'Tornado Warning' ? ' class="tor"' : '') + '/>';
       }).join('');
+      if (d.pin) {
+        pin.style.display = 'block'; pin.style.left = (d.pin.x / (d.w || w) * 100) + '%'; pin.style.top = (d.pin.y / (d.h || h) * 100) + '%';
+        var pb = pin.lastChild; pb.textContent = d.pin.label || ''; pb.style.display = d.pin.label ? '' : 'none';
+      } else pin.style.display = 'none';
       // banners: old or missing radar is impossible to miss
       var b = '';
       if (!(d.frames || []).length) b += '<span>RADAR UNAVAILABLE</span>';
@@ -500,7 +510,7 @@
     return L('web', Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h), st, m);
   }
   function wxl(kind, r, more) {
-    var m = kind === 'radar' ? { name: 'Radar: ' + VIEW_NAMES[more.view], loop: 60, speed: 500, warnings: true, legend: true, miles: 100, lat: 36.12, lon: -84.2 } : { name: 'Severe weather outlook' };
+    var m = kind === 'radar' ? { name: 'Radar: ' + VIEW_NAMES[more.view], loop: 60, speed: 500, warnings: true, legend: true, pin: true, miles: 100, lat: 36.12, lon: -84.2 } : { name: 'Severe weather outlook' };
     for (var k in more) m[k] = more[k];
     return L(kind, Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h), {}, m);
   }

@@ -74,7 +74,7 @@ function cleanDesign(s) {
         ...(l.kind === 'radar' ? { view: RADAR_VIEWS.includes(l.view) ? l.view : 'local', label: txt(l.label, 80),
           lat: numOrNull(l.lat, 18, 50) ?? 36.12, lon: numOrNull(l.lon, -130, -60) ?? -84.2, miles: num(l.miles, 10, 3000, 100),   // (custom view: its center and width)
           loop: [0, 30, 60, 90, 120, 180].includes(Number(l.loop)) ? Number(l.loop) : 60, speed: num(l.speed, 150, 2000, 500),
-          warnings: l.warnings !== false, legend: l.legend !== false } : {}),
+          warnings: l.warnings !== false, legend: l.legend !== false, pin: l.pin !== false } : {}),
         ...(l.kind === 'outlook' ? { day: ['1', '2', '3', '48'].includes(String(l.day)) ? String(l.day) : '1',
           otype: ['cat', 'torn', 'hail', 'wind', 'prob'].includes(l.otype) ? l.otype : 'cat' } : {}),
         count: num(l.count, 1, 12, 4), groupDays: l.groupDays !== false,
@@ -218,6 +218,7 @@ function createSignage(ctx) {
   //        auth: { hasPassword(), check(pw), signedIn(req), signIn(res), signOut(res), setup(pw) } }
   const dir = ctx.dataDir, mediaDir = path.join(dir, 'media'), file = path.join(dir, 'content.json');
   const blankDisplay = () => ({ defaultSeconds: 10, transition: 'fade', ticker: true, tickerEvents: true, eventDays: 14,
+    pinLat: '', pinLon: '', pinLabel: 'ECC',   // where the center is: a pin on the radar maps (blank = no pin)
     box: { when: 'off', corner: 'br', size: 'medium', sound: false },
     countdown: { enabled: false, at: '', label: 'Starts in', within: 60, corner: 'tr' } });
   const blankLive = () => ({ source: 'off', video: '', audio: '', url: '', quality: '720' });
@@ -237,6 +238,8 @@ function createSignage(ctx) {
   let events = [], eventsAt = 0, eventsErr = {};
   // Data sources for data tiles (datasrc.js): read only while a screen shows a tile
   const data = createData({ sources: () => content.dataSources || [], fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log });
+  // the center's pin on the radar maps (Display settings), or none
+  const pinOf = () => { const d = content.display || {}; return typeof d.pinLat === 'number' && typeof d.pinLon === 'number' ? { lat: d.pinLat, lon: d.pinLon, label: d.pinLabel || '' } : null; };
   const weather = createWeather({ fetchWithTimeout: ctx.fetchWithTimeout, log: ctx.log, mapFile: ctx.weatherMap, testBase: process.env.SIGNAGE_WEATHER_TEST_BASE });
 
   function save(next) {
@@ -265,6 +268,7 @@ function createSignage(ctx) {
       display: { defaultSeconds: Math.max(3, Math.min(600, Number(d.defaultSeconds) || 10)), transition: d.transition === 'cut' ? 'cut' : 'fade',
                  ticker: d.ticker !== false, tickerEvents: d.tickerEvents !== false,
                  eventDays: Math.max(1, Math.min(60, Number(d.eventDays) || 14)),
+                 pinLat: numOrNull(d.pinLat, 18, 50) ?? '', pinLon: numOrNull(d.pinLon, -130, -60) ?? '', pinLabel: clip(d.pinLabel, 30).trim(),
                  box: (b => ({ when: b.when === 'always' ? 'always' : 'off', corner: CORNERS.includes(b.corner) ? b.corner : 'br',
                    size: ['small', 'medium', 'large'].includes(b.size) ? b.size : 'medium', sound: b.sound === true }))(d.box || {}),
                  countdown: (k => ({ enabled: k.enabled === true && !!dateTime(k.at), at: dateTime(k.at), label: clip(k.label, 80),
@@ -438,7 +442,7 @@ function createSignage(ctx) {
     if (p === '/api/signage/weather') {
       const s = content.slides.find(x => x.id === String(url.searchParams.get('slide') || '') && x.type === 'design' && x.enabled);
       const wl = s ? s.design.layers.filter(l => (l.kind === 'radar' || l.kind === 'outlook') && !l.hidden) : [];
-      return json(res, 200, { now: Date.now(), layers: wl.length ? await weather.values(wl) : {} }), true;
+      return json(res, 200, { now: Date.now(), layers: wl.length ? await weather.values(wl, pinOf()) : {} }), true;
     }
     if (p.startsWith('/signage/wx/img/')) return weather.serve(res, p.slice('/signage/wx/img/'.length)), true;
     // Emergency alerts: asked for often (every 15 s) by each screen, so tiny
@@ -501,7 +505,7 @@ function createSignage(ctx) {
       if (route === 'weather-preview' && req.method === 'POST') {   // the designer: weather layers not saved yet
         const b = await readBody(req, 200000);
         const wl = cleanDesign({ layers: Array.isArray(b.layers) ? b.layers : [] }).layers.filter(l => l.kind === 'radar' || l.kind === 'outlook');
-        return json(res, 200, { now: Date.now(), layers: wl.length ? await weather.values(wl) : {} }), true;
+        return json(res, 200, { now: Date.now(), layers: wl.length ? await weather.values(wl, pinOf()) : {} }), true;
       }
       if (route === 'weather-status' && req.method === 'GET') return json(res, 200, weather.status()), true;
       if (route === 'live-status' && req.method === 'GET') return json(res, 200, live.status()), true;

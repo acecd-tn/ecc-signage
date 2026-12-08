@@ -95,7 +95,7 @@
     qr: { w: 420, h: 420, text: 'https://', style: { bg: '#ffffff', radius: 24, padding: 28 } },
     web: { w: 960, h: 540, url: '', fit: 'contain', pageW: 1920, pageH: 1080, zoom: 100, reload: 0, style: {} },
     tile: { w: 440, h: 300, label: 'Active calls', fmt: 'number', path: '', source: '', style: { size: 130, weight: 800, bg: '#111827', radius: 20, padding: 32 } },
-    radar: { w: 960, h: 540, view: 'tennessee', loop: 60, speed: 500, warnings: true, legend: true, lat: 36.12, lon: -84.2, miles: 100, style: {} },
+    radar: { w: 960, h: 540, view: 'tennessee', loop: 60, speed: 500, warnings: true, legend: true, pin: true, lat: 36.12, lon: -84.2, miles: 100, style: {} },
     outlook: { w: 960, h: 540, day: '1', otype: 'cat', style: {} }
   };
   // A web page's address the server keeps (the same check as signage.js): https or http, no sign-in details in it
@@ -128,7 +128,7 @@
     function wxLayers() { return d.layers.filter(function (x) { return x.kind === 'radar' || x.kind === 'outlook'; }); }
     function refreshWeather(force) {
       var wl = wxLayers(); if (!opts.weatherPreview || !wl.length || wxBusy) return;
-      var key = JSON.stringify(wl.map(function (x) { return [x.id, x.kind, x.view, x.lat, x.lon, x.miles, x.loop, x.warnings, x.day, x.otype, x.w, x.h]; }));
+      var key = JSON.stringify(wl.map(function (x) { return [x.id, x.kind, x.view, x.lat, x.lon, x.miles, x.loop, x.warnings, x.pin, x.day, x.otype, x.w, x.h]; }));
       if (!force && key === wxKey) return;
       wxKey = key; wxBusy = true;
       opts.weatherPreview(wl).then(function (v) { wxBusy = false; wxVals = v || {}; if (api && api.weather) api.weather(wxVals); }, function () { wxBusy = false; });
@@ -239,7 +239,7 @@
     function addLayer(kind) {
       push();
       var n = NEW[kind] || {}, l = SD().newLayer(kind, Math.round((W - n.w) / 2), Math.round((H - n.h) / 2), n.w, n.h, clone(n.style || {}), {});
-      ['text', 'at', 'format', 'count', 'url', 'fit', 'pageW', 'pageH', 'zoom', 'reload', 'label', 'fmt', 'path', 'source', 'view', 'loop', 'speed', 'warnings', 'legend', 'lat', 'lon', 'miles', 'day', 'otype'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
+      ['text', 'at', 'format', 'count', 'url', 'fit', 'pageW', 'pageH', 'zoom', 'reload', 'label', 'fmt', 'path', 'source', 'view', 'loop', 'speed', 'warnings', 'legend', 'pin', 'lat', 'lon', 'miles', 'day', 'otype'].forEach(function (k) { if (n[k] != null) l[k] = n[k]; });
       if (kind === 'tile' && !l.source && sources.length) l.source = sources[0].id;
       if (kind === 'qr') l.light = '';   // (on the white box)
       if ((kind === 'image' || kind === 'video') && !l.media) { var first = mediaList.filter(function (x) { return x.type === (kind === 'image' ? 'image' : 'video'); })[0]; if (first) l.media = first.name; }
@@ -316,6 +316,7 @@
             f('Loop', select2('l.loop', [[0, 'Latest picture only'], [30, '30 minutes'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours']])) +
             f('Frame time (ms)', input('l.speed', 'number', ' min="150" max="2000" step="50"')) +
             chk('l.warnings', 'Warnings and watches (NWS)') + chk('l.legend', 'Legend: warnings in view, colors, source') +
+            chk('l.pin', 'Pin where the center is (its location: Display settings, in the content area)') +
             '<p class="muted w" style="font-size:.8rem;margin:0">NOAA’s radar mosaic, made for this box’s size. If NOAA nowCOAST doesn’t answer, the next source is used (NCEP, then NWS map services, then Iowa State); the source shows in the corner. A red banner shows when the newest picture is over 10 minutes old.</p>';
         }
         if (k === 'outlook') {

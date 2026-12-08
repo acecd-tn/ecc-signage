@@ -433,7 +433,11 @@ async function main() {
     const radarA = { id: 'ra', kind: 'radar', view: 'local', x: 0, y: 0, w: 960, h: 540, loop: 60, speed: 300, warnings: true, legend: true, style: {} };
     const olA = { id: 'oa', kind: 'outlook', day: 1, otype: 'nope', x: 960, y: 0, w: 960, h: 540, style: {} };
     const wxSlide = { id: 'wx', type: 'design', seconds: 60, design: { bg: { kind: 'color', color: '#000000' }, layers: [radarA, olA, { ...radarA, id: 'rh', hidden: true }] } };
-    r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify({ ...before, slides: [wxSlide, { ...wxSlide, id: 'wxoff', enabled: false }] }) });
+    const wxSlide2 = { ...wxSlide, id: 'wxoff', enabled: false };
+    r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify({ ...before, display: { ...before.display, pinLat: 'x', pinLon: -84.1319, pinLabel: 'ECC' }, slides: [wxSlide] }) });
+    ok(r.j.content.display.pinLat === '' && r.j.content.display.pinLon === -84.1319, 'radar pin: a latitude that isn’t a number is dropped');
+    r = await call('/api/signage/admin/content', { method: 'POST', headers: A, body: JSON.stringify({ ...before, display: { ...before.display, pinLat: '36.1034', pinLon: '-84.1319', pinLabel: '  ECC  ' }, slides: [wxSlide, wxSlide2] }) });
+    ok(r.j.content.display.pinLat === 36.1034 && r.j.content.display.pinLon === -84.1319 && r.j.content.display.pinLabel === 'ECC', 'radar pin: its location and label saved');
     const sl = r.j.content.slides[0].design.layers;
     ok(sl[0].view === 'local' && sl[0].loop === 60 && sl[0].speed === 300 && sl[1].day === '1' && sl[1].otype === 'cat', 'weather layers saved (an unknown outlook map: categorical)');
     const t0 = Date.now(); r = await call('/api/signage/weather?slide=wx'); const took = Date.now() - t0;
@@ -446,6 +450,9 @@ async function main() {
     const tw = ra.warnings.find(x => x.event === 'Tornado Warning'), pts = (tw.d.match(/[ML](-?[\d.]+) (-?[\d.]+)/g) || []).map(m => m.slice(1).split(' ').map(Number));
     ok(pts.length >= 4 && pts.every(([x, y]) => x > 380 && x < 600 && y > 160 && y < 380), 'tornado warning drawn over Clinton, near the middle of the local map');
     ok(ra.warnings.find(x => x.watch).d.split('M').length - 1 >= 2, 'tornado watch: its counties shaded');
+    ok(ra.pin && ra.pin.label === 'ECC' && Math.abs(ra.pin.x - tw.d.match(/M(-?[\d.]+)/)[1]) < 200 && ra.pin.x > 430 && ra.pin.x < 560 && ra.pin.y > 200 && ra.pin.y < 330, 'radar pin: on Clinton, inside the tornado warning box (' + JSON.stringify(ra.pin) + ')');
+    r = await call('/api/signage/admin/weather-preview', { method: 'POST', headers: A, body: JSON.stringify({ layers: [{ ...radarA, id: 'np', pin: false }, { ...radarA, id: 'far', view: 'custom', lat: 45, lon: -100, miles: 200 }] }) });
+    ok(r.j.layers.np.pin === null && r.j.layers.far.pin === null, 'radar pin: off for a layer that turns it off, and none when the center is outside the map');
     ok(oa.title === 'Day 1 convective outlook' && /^\/signage\/wx\/img\/[0-9a-f]{20}\?t=\d+$/.test(oa.src) && !oa.err, 'outlook: the SPC map, served by the tool');
     ok(wx.ua === 'ECC-signage/1.0 (weather wall)', 'NOAA asked with the tool’s own name (User-Agent), nothing personal');
     let pic = await fetch(base + ra.frames[0].src); ok(pic.status === 200 && pic.headers.get('content-type') === 'image/png' && (await pic.arrayBuffer()).byteLength === RADAR_PNG.length, 'a radar frame is served');
@@ -460,9 +467,10 @@ async function main() {
       await pg.waitForTimeout(1200);
       const st = await pg.evaluate(() => { const b = document.querySelector('.layer.on .dz-wx'); if (!b) return null; const imgs = [...b.querySelectorAll('img')];
         return { loaded: imgs.filter(i => i.naturalWidth > 0).length, imgs: imgs.length, shown: imgs.filter(i => i.closest('.wx-fr') && getComputedStyle(i).visibility === 'visible').length,
-          paths: b.querySelectorAll('svg path').length, tor: b.querySelectorAll('svg path.tor').length, legend: b.querySelector('.wx-ft').textContent, banner: b.querySelector('.wx-ban').textContent,
-          title: b.querySelector('.wx-t').textContent, bgs: imgs.map(i => getComputedStyle(i).backgroundColor) }; });
+          paths: b.querySelectorAll(':scope > svg path').length, tor: b.querySelectorAll(':scope > svg path.tor').length, legend: b.querySelector('.wx-ft').textContent, banner: b.querySelector('.wx-ban').textContent,
+          title: b.querySelector('.wx-t').textContent, pin: (p => p && getComputedStyle(p).display !== 'none' ? p.textContent + '@' + Math.round(parseFloat(p.style.left)) + ',' + Math.round(parseFloat(p.style.top)) : '')(b.querySelector('.wx-pin')), bgs: imgs.map(i => getComputedStyle(i).backgroundColor) }; });
       ok(st && st.imgs >= 10 && st.loaded === st.imgs && st.shown === 1, 'radar on a screen: the map and every frame load, one frame at a time (' + (st && st.loaded) + '/' + (st && st.imgs) + ')');
+      ok(st && /^ECC@(4[5-9]|5\d),(4\d|5\d)$/.test(st.pin), 'radar on a screen: the center’s pin, at its spot (' + (st && st.pin) + ')');
       ok(st && st.bgs.every(c => c === 'rgba(0, 0, 0, 0)'), 'radar pictures are see-through (the land shows under the radar)');
       ok(st && st.paths === 2 && st.tor === 1 && /1 Tornado Warning/.test(st.legend) && /1 Tornado Watch/.test(st.legend) && /NOAA nowCOAST/.test(st.legend) && !st.banner && /Anderson County area/i.test(st.title), 'radar on a screen: warnings outlined, the legend, no banner');
       const seen2 = new Set(); for (let i = 0; i < 12; i++) { seen2.add(await pg.evaluate(() => document.querySelector('.layer.on .wx-time').textContent)); await pg.waitForTimeout(250); }

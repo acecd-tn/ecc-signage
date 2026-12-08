@@ -175,7 +175,11 @@
       <label class="f"><span>Calendar events, the next (days)</span><input type="number" min="1" max="60" data-d="eventDays"></label>
       <label class="f"><span>Bar along the bottom</span><select data-d="ticker"><option value="true">On: clock and what’s next</option><option value="false">Off</option></select></label>
       <label class="f"><span>In the bar: next calendar event</span><select data-d="tickerEvents"><option value="true">Show</option><option value="false">Hide</option></select></label>
+      <label class="f"><span>Radar pin: latitude (blank = no pin)</span><input inputmode="decimal" data-d="pinLat" placeholder="e.g. 36.1035"></label>
+      <label class="f"><span>Radar pin: longitude</span><input inputmode="decimal" data-d="pinLon" placeholder="e.g. -84.1320"></label>
+      <label class="f"><span>Radar pin: label (blank = none)</span><input maxlength="30" data-d="pinLabel" placeholder="ECC"></label>
     </div>
+    <p class="help">Where the center is, marked on the radar maps. In Google Maps, right-click the building: the first line is its latitude, longitude.</p>
   </div>
   <div class="card"><h2>This signage tool</h2>
     <p class="help">Screens open this tool’s player at <code id="selfUrl"></code> (add <code>?p=</code> and a playlist’s name for that playlist).</p>
@@ -632,7 +636,11 @@
   // ---- display
   function drawDisplay() { document.querySelectorAll('[data-d]').forEach(el => { const v = content.display[el.dataset.d]; el.value = typeof v === 'boolean' ? String(v) : v; }); }
   document.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
-    const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value; dirty();
+    const k = el.dataset.d; content.display[k] = el.tagName === 'SELECT' && (el.value === 'true' || el.value === 'false') ? el.value === 'true' : el.type === 'number' ? Number(el.value) : el.value;
+    // a "36.1035, -84.1320" pair pasted from a map: both boxes
+    const pair = k === 'pinLat' && /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(el.value);
+    if (pair) { content.display.pinLat = pair[1]; content.display.pinLon = pair[2]; drawDisplay(); }
+    dirty();
   }));
 
   function draw() { drawSlides(); drawPlaylists(); drawMedia(); drawCals(); drawSources(); drawAlerts(); drawLive(); drawDisplay(); dirty(); }
